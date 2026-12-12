@@ -16,7 +16,17 @@ export async function POST(request: Request) {
   let secret = process.env.SHOPIFY_WEBHOOK_SECRET || "";
   if (!secret && isDevFixtureMode()) {
     const { readDevState } = await import("@/lib/dev-fixtures");
-    secret = readDevState().shopifySecrets.webhook_secret || "";
+    const s = readDevState().shopifySecrets;
+    secret = s.webhook_secret || s.client_secret || "";
+  } else if (!secret) {
+    const adminLookup = createSupabaseAdminClient();
+    const { data: secData } = await adminLookup
+      ?.from("application_settings")
+      .select("value")
+      .eq("key", "shopify_secrets")
+      .maybeSingle() || { data: null };
+    const secVal = (secData?.value || {}) as Record<string, string>;
+    secret = secVal.webhook_secret || secVal.client_secret || "";
   }
 
   const signatureValid = secret

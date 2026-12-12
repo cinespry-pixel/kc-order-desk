@@ -40,7 +40,7 @@ export function StaffWorkspaceView({
   const [selectedStaffId, setSelectedStaffId] = useState<string>(
     user.role_id === "staff" ? user.id : staffMembers[0]?.id || ""
   );
-  const [queueScope, setQueueScope] = useState<"shared" | "mine">("shared");
+  const [stageFilter, setStageFilter] = useState<"all" | "processing" | "packing" | "ready_to_dispatch" | "on_hold">("all");
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -73,16 +73,10 @@ export function StaffWorkspaceView({
   }, []);
 
   const activeStaff = staffMembers.find((s) => s.id === selectedStaffId) || staffMembers[0];
-  const activeStaffId = activeStaff?.id || user.id;
 
   const allActiveOrders = useMemo(
     () => orders.filter((o) => !o.is_cancelled),
     [orders]
-  );
-
-  const myOrders = useMemo(
-    () => allActiveOrders.filter((o) => o.assigned_staff_id === activeStaffId),
-    [allActiveOrders, activeStaffId]
   );
 
   const sharedRemainingOrders = useMemo(
@@ -97,13 +91,17 @@ export function StaffWorkspaceView({
 
   const todayIst = getIstBusinessDate();
   const todaysOrders = allActiveOrders.filter((o) => o.business_date === todayIst);
-  const myCompleted = myOrders.filter((o) => o.internal_status === "completed");
-  const myRemaining = myOrders.filter(
-    (o) =>
-      o.internal_status !== "completed" &&
-      o.shopify_fulfillment_status !== "fulfilled"
-  );
-  const visibleRemaining = queueScope === "shared" ? sharedRemainingOrders : myRemaining;
+  const completedOrders = allActiveOrders.filter((o) => o.internal_status === "completed");
+  const visibleRemaining = useMemo(() => {
+    const base =
+      stageFilter === "all"
+        ? sharedRemainingOrders
+        : sharedRemainingOrders.filter((o) => o.internal_status === stageFilter);
+    return [...base].sort(
+      (a, b) =>
+        new Date(b.shopify_created_at).getTime() - new Date(a.shopify_created_at).getTime()
+    );
+  }, [sharedRemainingOrders, stageFilter]);
 
   const overdueOrders = sharedRemainingOrders.filter((o) =>
     isOrderOverdue(
@@ -115,10 +113,10 @@ export function StaffWorkspaceView({
   );
   const onHoldOrders = sharedRemainingOrders.filter((o) => o.internal_status === "on_hold");
 
-  const dailyTarget = activeStaff?.daily_target || 12;
+  const dailyTarget = staffMembers.reduce((acc, s) => acc + (s.daily_target || 0), 0) || activeStaff?.daily_target || 36;
   const completionPct =
     dailyTarget > 0
-      ? Math.min(100, Math.round((myCompleted.length / dailyTarget) * 1000) / 10)
+      ? Math.min(100, Math.round((completedOrders.length / dailyTarget) * 1000) / 10)
       : 0;
 
   async function handleQuickAdvance(order: Order) {
@@ -151,37 +149,41 @@ export function StaffWorkspaceView({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 animate-kc-fade-up">
       <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="editorial-label">
             Shared Operations Workbench · Sasi, Nithiya &amp; Kumutha · {todayIst} (IST)
           </div>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">
-            {activeStaff?.profile?.full_name || user.full_name} — Order Processing Desk
+            Order Processing Desk — {activeStaff?.profile?.full_name || user.full_name}
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex border border-rule bg-surface">
-            <button
-              type="button"
-              onClick={() => setQueueScope("shared")}
-              className={`px-2.5 py-1.5 font-mono text-[11px] uppercase ${
-                queueScope === "shared" ? "bg-ink text-surface" : "text-muted hover:bg-panel"
-              }`}
-            >
-              All Open Orders ({sharedRemainingOrders.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setQueueScope("mine")}
-              className={`px-2.5 py-1.5 font-mono text-[11px] uppercase ${
-                queueScope === "mine" ? "bg-ink text-surface" : "text-muted hover:bg-panel"
-              }`}
-            >
-              My Queue ({myRemaining.length})
-            </button>
+          <div className="flex flex-wrap border border-rule bg-surface">
+            {(
+              [
+                { key: "all", label: `All Open Orders (${sharedRemainingOrders.length})` },
+                { key: "processing", label: "Processing" },
+                { key: "packing", label: "Packing" },
+                { key: "ready_to_dispatch", label: "Ready" },
+                { key: "on_hold", label: "On Hold" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStageFilter(tab.key)}
+                className={`px-2.5 py-1.5 font-mono text-[11px] uppercase transition-colors ${
+                  stageFilter === tab.key
+                    ? "bg-accent text-accent-ink font-semibold"
+                    : "text-muted hover:bg-panel"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           {user.role_id !== "staff" && staffMembers.length > 0 && (
@@ -200,10 +202,10 @@ export function StaffWorkspaceView({
         </div>
       </div>
 
-      {/* Personal & Shared Desk Metrics Strip */}
-      <div className="grid grid-cols-2 divide-y sm:divide-x divide-rule border border-rule-strong bg-surface sm:grid-cols-4 lg:grid-cols-7">
+      {/* Shared Desk Metrics Strip */}
+      <div className="grid grid-cols-2 divide-y sm:divide-x divide-rule border border-rule-strong bg-surface sm:grid-cols-3 lg:grid-cols-6">
         <div className="p-3">
-          <div className="editorial-label">Shared Open</div>
+          <div className="editorial-label">Open Queue</div>
           <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
             {sharedRemainingOrders.length}
           </div>
@@ -215,46 +217,38 @@ export function StaffWorkspaceView({
           </div>
         </div>
         <div className="p-3">
-          <div className="editorial-label">Handled by Me</div>
+          <div className="editorial-label">Completed</div>
           <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-emerald">
-            {myCompleted.length}
+            {completedOrders.length}
           </div>
         </div>
         <div className="p-3">
-          <div className="editorial-label">My Active</div>
-          <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
-            {myRemaining.length}
-          </div>
-        </div>
-        <div className="p-3">
-          <div className="editorial-label">Overdue (Desk)</div>
+          <div className="editorial-label">Overdue</div>
           <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-crimson">
             {overdueOrders.length}
           </div>
         </div>
         <div className="p-3">
-          <div className="editorial-label">On Hold (Desk)</div>
+          <div className="editorial-label">On Hold</div>
           <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-amber">
             {onHoldOrders.length}
           </div>
         </div>
         <div className="p-3">
-          <div className="editorial-label">Target Pace</div>
+          <div className="editorial-label">Desk Pace</div>
           <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
-            {myCompleted.length}/{dailyTarget}{" "}
+            {completedOrders.length}/{dailyTarget}{" "}
             <span className="text-[12px] text-muted">({completionPct}%)</span>
           </div>
         </div>
       </div>
 
-      {/* Active Shared / Personal Queue */}
+      {/* Active Shared Queue (Newest First) */}
       <section className="border border-rule bg-surface">
         <div className="flex items-center justify-between border-b border-rule bg-panel px-4 py-2.5">
           <div>
             <div className="editorial-label">
-              {queueScope === "shared"
-                ? "Collaborative Team Queue — Any Staff Member Can Process"
-                : "Orders Attributed to Selected Staff"}
+              Collaborative Shared Queue · Newest Orders First
             </div>
             <h2 className="text-[14px] font-semibold">
               Open Orders to Process ({visibleRemaining.length})
@@ -273,16 +267,7 @@ export function StaffWorkspaceView({
           />
         ) : (
           <div className="divide-y divide-rule">
-            {visibleRemaining
-              .sort((a, b) => {
-                const pw = { urgent: 4, high: 3, normal: 2, low: 1 };
-                if (pw[b.priority] !== pw[a.priority]) return pw[b.priority] - pw[a.priority];
-                return (
-                  new Date(a.shopify_created_at).getTime() -
-                  new Date(b.shopify_created_at).getTime()
-                );
-              })
-              .map((o) => {
+            {visibleRemaining.map((o) => {
                 const next = NEXT_STAGE[o.internal_status];
                 const overdue = isOrderOverdue(
                   o.due_at,
@@ -293,7 +278,7 @@ export function StaffWorkspaceView({
                 return (
                   <div
                     key={o.id}
-                    className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between hover:bg-panel/50"
+                    className="flex flex-col gap-3 p-3.5 transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between hover:bg-accent-soft/20"
                   >
                     <button
                       type="button"
@@ -306,11 +291,6 @@ export function StaffWorkspaceView({
                         </span>
                         <InternalStatusBadge status={o.internal_status} />
                         <PriorityTag priority={o.priority} />
-                        {o.assigned_staff_name && (
-                          <span className="border border-rule bg-panel px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                            Handled by: {o.assigned_staff_name}
-                          </span>
-                        )}
                         {overdue && (
                           <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-crimson font-semibold">
                             <Clock className="h-3 w-3" /> Overdue
@@ -339,7 +319,7 @@ export function StaffWorkspaceView({
                           type="button"
                           disabled={busyId === o.id}
                           onClick={() => handleQuickAdvance(o)}
-                          className="inline-flex h-8 items-center gap-1.5 bg-ink px-3 text-[12px] font-medium text-surface hover:opacity-90 disabled:opacity-50"
+                          className="inline-flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-medium text-accent-ink transition-all duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
                         >
                           <span>Move to {next.replace(/_/g, " ")}</span>
                           <ArrowRight className="h-3.5 w-3.5" />
@@ -348,7 +328,7 @@ export function StaffWorkspaceView({
                       <button
                         type="button"
                         onClick={() => setDrawerOrderId(o.id)}
-                        className="h-8 border border-rule-strong bg-surface px-2.5 text-[12px] hover:bg-panel"
+                        className="h-8 border border-rule-strong bg-surface px-2.5 text-[12px] hover:border-accent hover:bg-panel"
                       >
                         Details
                       </button>
@@ -365,11 +345,11 @@ export function StaffWorkspaceView({
         <div className="border-b border-rule bg-panel px-4 py-2.5">
           <div className="editorial-label">Completed History</div>
           <h2 className="text-[14px] font-semibold">
-            Completed Orders ({myCompleted.length})
+            Completed Orders ({completedOrders.length})
           </h2>
         </div>
         <div className="divide-y divide-rule">
-          {myCompleted.map((o) => (
+          {completedOrders.map((o) => (
             <button
               key={o.id}
               type="button"
@@ -385,9 +365,9 @@ export function StaffWorkspaceView({
               </span>
             </button>
           ))}
-          {myCompleted.length === 0 && (
+          {completedOrders.length === 0 && (
             <p className="px-4 py-6 text-center text-[12px] text-muted">
-              No completed orders recorded yet for this staff member.
+              No completed orders recorded yet.
             </p>
           )}
         </div>

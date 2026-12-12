@@ -1,14 +1,18 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   ArrowUpDown,
   Columns3,
   List,
   Package,
+  RefreshCw,
   Search,
-  Shuffle,
   Table2,
+  Users,
+  X,
 } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { OrderDetailDrawer } from "@/components/order-detail-drawer";
@@ -19,7 +23,7 @@ import {
   PriorityTag,
 } from "@/components/status-badge";
 import { useToast } from "@/components/toast-provider";
-import { formatPendingDuration, isOrderOverdue } from "@/lib/timezone";
+import { formatIstDateTime, formatPendingDuration, isOrderOverdue } from "@/lib/timezone";
 import type {
   HoldReasonCode,
   InternalOrderStatus,
@@ -30,9 +34,16 @@ import type {
   UserRole,
 } from "@/lib/types";
 
+const ORDER_TABS = [
+  { href: "/orders", label: "All Orders" },
+  { href: "/orders/unfulfilled", label: "Unfulfilled" },
+  { href: "/orders/payment-pending", label: "Payment Pending" },
+  { href: "/orders/overdue", label: "Overdue" },
+  { href: "/orders/on-hold", label: "On Hold" },
+];
+
 const KANBAN_LANES: Array<{ status: InternalOrderStatus; title: string }> = [
-  { status: "unassigned", title: "Unassigned" },
-  { status: "assigned", title: "Assigned" },
+  { status: "unassigned", title: "New Order" },
   { status: "processing", title: "Processing" },
   { status: "packing", title: "Packing" },
   { status: "ready_to_dispatch", title: "Ready to Dispatch" },
@@ -61,29 +72,64 @@ export function OrderWorkspace({
   initialSearch?: string;
   presetQuery?: string;
 }) {
+  const pathname = usePathname();
   const { pushToast } = useToast();
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [viewMode, setViewMode] = useState<"table" | "kanban" | "list">("table");
   const [search, setSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [paymentChip, setPaymentChip] = useState<"all" | "paid" | "pending">("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
-  const [staffFilter, setStaffFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<"oldest" | "newest" | "value_desc" | "priority">("oldest");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "value_desc" | "priority">("newest");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
 
-  const [bulkStaffId, setBulkStaffId] = useState("");
   const [bulkStatus, setBulkStatus] = useState<InternalOrderStatus | "">("");
   const [bulkHoldReason, setBulkHoldReason] = useState<HoldReasonCode | "">("");
   const [bulkRunning, setBulkRunning] = useState(false);
+  const [reloading, setReloading] = useState(false);
 
   async function reloadOrders() {
-    const res = await fetch(`/api/orders${presetQuery ? `?${presetQuery}` : ""}`);
-    if (res.ok) {
-      const data = (await res.json()) as { orders: Order[] };
-      setOrders(data.orders);
+    setReloading(true);
+    try {
+      const res = await fetch(`/api/orders${presetQuery ? `?${presetQuery}` : ""}`);
+      if (res.ok) {
+        const data = (await res.json()) as { orders: Order[] };
+        setOrders(data.orders);
+      }
+    } finally {
+      setReloading(false);
     }
   }
+
+  const summary = useMemo(() => {
+    let unfulfilledCount = 0;
+    let processingCount = 0;
+    let readyCount = 0;
+    let totalValue = 0;
+    for (const o of orders) {
+      if (
+        !o.is_cancelled &&
+        (o.shopify_fulfillment_status === "unfulfilled" || o.shopify_fulfillment_status === "partial")
+      ) {
+        unfulfilledCount++;
+      }
+      if (o.internal_status === "processing" || o.internal_status === "packing") {
+        processingCount++;
+      }
+      if (o.internal_status === "ready_to_dispatch") {
+        readyCount++;
+      }
+      if (!o.is_cancelled) totalValue += o.total_amount;
+    }
+    return {
+      total: orders.length,
+      unfulfilledCount,
+      processingCount,
+      readyCount,
+      totalValue,
+    };
+  }, [orders]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -97,16 +143,21 @@ export function OrderWorkspace({
       .filter((o) => {
         if (statusFilter !== "all" && o.internal_status !== statusFilter) return false;
         if (priorityFilter !== "all" && o.priority !== priorityFilter) return false;
-        if (staffFilter !== "all") {
-          if (staffFilter === "unassigned" && o.assigned_staff_id !== null) return false;
-          if (staffFilter !== "unassigned" && o.assigned_staff_id !== staffFilter) return false;
+        if (paymentChip === "paid" && o.shopify_payment_status !== "paid") return false;
+        if (
+          paymentChip === "pending" &&
+          o.shopify_payment_status !== "pending" &&
+          o.shopify_payment_status !== "authorized" &&
+          o.shopify_payment_status !== "partially_paid"
+        ) {
+          return false;
         }
         if (q) {
           const hay = [
             o.shopify_order_number,
             o.customer_name,
             o.customer_phone || "",
-            o.assigned_staff_name || "",
+            o.shipping_address?.city || "",
             ...o.items.map((i) => `${i.product_title} ${i.sku || ""}`),
           ]
             .join(" ")
@@ -116,16 +167,16 @@ export function OrderWorkspace({
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === "oldest") {
-          return new Date(a.shopify_created_at).getTime() - new Date(b.shopify_created_at).getTime();
-        }
         if (sortBy === "newest") {
           return new Date(b.shopify_created_at).getTime() - new Date(a.shopify_created_at).getTime();
+        }
+        if (sortBy === "oldest") {
+          return new Date(a.shopify_created_at).getTime() - new Date(b.shopify_created_at).getTime();
         }
         if (sortBy === "value_desc") return b.total_amount - a.total_amount;
         return prioWeight[b.priority] - prioWeight[a.priority];
       });
-  }, [orders, search, statusFilter, priorityFilter, staffFilter, sortBy]);
+  }, [orders, search, statusFilter, paymentChip, priorityFilter, sortBy]);
 
   function toggleSelect(id: string) {
     setSelectedIds((prev) =>
@@ -138,51 +189,6 @@ export function OrderWorkspace({
       setSelectedIds([]);
     } else {
       setSelectedIds(filtered.map((o) => o.id));
-    }
-  }
-
-  async function handleAutoAllocate() {
-    setBulkRunning(true);
-    try {
-      const res = await fetch("/api/orders/allocate", { method: "POST" });
-      const data = (await res.json()) as { assignedCount?: number; error?: string };
-      if (!res.ok) throw new Error(data.error || "Allocation failed");
-      pushToast(`Auto-allocated ${data.assignedCount || 0} orders`, { variant: "success" });
-      await reloadOrders();
-    } catch (err) {
-      pushToast("Allocation failed", {
-        description: err instanceof Error ? err.message : undefined,
-        variant: "error",
-      });
-    } finally {
-      setBulkRunning(false);
-    }
-  }
-
-  async function handleBulkAssign() {
-    if (!bulkStaffId || selectedIds.length === 0) return;
-    setBulkRunning(true);
-    try {
-      const res = await fetch("/api/orders/bulk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          order_ids: selectedIds,
-          action: "assign",
-          staff_id: bulkStaffId,
-        }),
-      });
-      if (!res.ok) throw new Error("Bulk assign failed");
-      pushToast(`Assigned ${selectedIds.length} orders`, { variant: "success" });
-      setSelectedIds([]);
-      await reloadOrders();
-    } catch (err) {
-      pushToast("Bulk assign failed", {
-        description: err instanceof Error ? err.message : undefined,
-        variant: "error",
-      });
-    } finally {
-      setBulkRunning(false);
     }
   }
 
@@ -220,11 +226,17 @@ export function OrderWorkspace({
   }
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
+    <div className="space-y-4 animate-kc-fade-up">
+      {/* Header + View Mode Controls */}
       <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="editorial-label">{subtitle}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="editorial-label">{subtitle}</span>
+            <span className="inline-flex items-center gap-1 border border-accent/30 bg-accent-soft px-2 py-0.5 font-mono text-[10px] text-accent">
+              <Users className="h-3 w-3" />
+              Shared Desk: Sasi · Nithiya · Kumutha
+            </span>
+          </div>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">
             {title}{" "}
             <span className="font-mono text-sm font-normal text-muted tabular-nums">
@@ -234,24 +246,22 @@ export function OrderWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {userRole === "team_lead" && (
-            <button
-              type="button"
-              onClick={handleAutoAllocate}
-              disabled={bulkRunning}
-              className="inline-flex h-8 items-center gap-1.5 border border-rule-strong bg-surface px-3 text-[12px] font-medium hover:bg-panel"
-            >
-              <Shuffle className="h-3.5 w-3.5 text-accent" />
-              <span>Auto-Allocate Unassigned</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={reloadOrders}
+            disabled={reloading}
+            className="inline-flex h-8 items-center gap-1.5 border border-rule-strong bg-surface px-2.5 text-[12px] font-medium text-ink transition-all duration-150 hover:border-accent hover:bg-panel active:scale-[0.98]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${reloading ? "animate-spin text-accent" : ""}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
 
-          <div className="flex border border-rule bg-surface" role="group" aria-label="View mode">
+          <div className="flex border border-rule-strong bg-surface" role="group" aria-label="View mode">
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`inline-flex h-8 items-center gap-1 px-2.5 text-[11px] font-mono uppercase ${
-                viewMode === "table" ? "bg-ink text-surface" : "text-muted hover:bg-panel"
+              className={`inline-flex h-8 items-center gap-1 px-2.5 font-mono text-[11px] uppercase transition-colors duration-150 ${
+                viewMode === "table" ? "bg-accent text-accent-ink font-semibold" : "text-muted hover:bg-panel"
               }`}
             >
               <Table2 className="h-3.5 w-3.5" />
@@ -260,18 +270,18 @@ export function OrderWorkspace({
             <button
               type="button"
               onClick={() => setViewMode("kanban")}
-              className={`inline-flex h-8 items-center gap-1 px-2.5 text-[11px] font-mono uppercase ${
-                viewMode === "kanban" ? "bg-ink text-surface" : "text-muted hover:bg-panel"
+              className={`inline-flex h-8 items-center gap-1 px-2.5 font-mono text-[11px] uppercase transition-colors duration-150 ${
+                viewMode === "kanban" ? "bg-accent text-accent-ink font-semibold" : "text-muted hover:bg-panel"
               }`}
             >
               <Columns3 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Kanban</span>
+              <span className="hidden sm:inline">Board</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode("list")}
-              className={`inline-flex h-8 items-center gap-1 px-2.5 text-[11px] font-mono uppercase ${
-                viewMode === "list" ? "bg-ink text-surface" : "text-muted hover:bg-panel"
+              className={`inline-flex h-8 items-center gap-1 px-2.5 font-mono text-[11px] uppercase transition-colors duration-150 ${
+                viewMode === "list" ? "bg-accent text-accent-ink font-semibold" : "text-muted hover:bg-panel"
               }`}
             >
               <List className="h-3.5 w-3.5" />
@@ -281,108 +291,172 @@ export function OrderWorkspace({
         </div>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="grid grid-cols-1 gap-2 border border-rule bg-surface p-2.5 sm:grid-cols-2 lg:grid-cols-6">
-        <div className="relative lg:col-span-2">
+      {/* Shopify-style View Tabs + Summary Strip */}
+      <div className="border border-rule bg-surface">
+        <div className="flex items-center justify-between gap-2 overflow-x-auto border-b border-rule px-2">
+          <nav className="flex items-center gap-1" aria-label="Order Views">
+            {ORDER_TABS.map((tab) => {
+              const active = pathname === tab.href;
+              return (
+                <Link
+                  key={tab.href}
+                  href={tab.href}
+                  className={`relative shrink-0 px-3 py-2.5 text-[12px] font-medium transition-colors duration-150 ${
+                    active ? "text-accent font-semibold" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {tab.label}
+                  {active && (
+                    <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-accent" />
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+          <span className="hidden lg:inline-block pr-2 font-mono text-[10px] uppercase tracking-[0.08em] text-subtle">
+            Sorted Newest First
+          </span>
+        </div>
+
+        {/* Summary Metrics Strip */}
+        <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-rule sm:grid-cols-5">
+          <div className="px-3.5 py-2.5">
+            <div className="editorial-label">Orders Shown</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+              {summary.total}
+            </div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="editorial-label">Unfulfilled</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-amber">
+              {summary.unfulfilledCount}
+            </div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="editorial-label">In Processing</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-steel">
+              {summary.processingCount}
+            </div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="editorial-label">Ready Dispatch</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-accent">
+              {summary.readyCount}
+            </div>
+          </div>
+          <div className="px-3.5 py-2.5 col-span-2 sm:col-span-1">
+            <div className="editorial-label">Gross Value</div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-ink">
+              ₹{summary.totalValue.toLocaleString("en-IN")}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Shopify Filter Toolbar */}
+      <div className="flex flex-col gap-2 border border-rule bg-surface p-2.5 lg:flex-row lg:items-center">
+        <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by #KC order, customer, SKU…"
-            className="h-8 w-full border border-rule-strong bg-canvas pl-8 pr-2.5 text-[12px] outline-none focus:border-accent"
+            placeholder="Filter by #KC order, customer, phone, SKU…"
+            className="h-8 w-full border border-rule-strong bg-canvas pl-8 pr-7 text-[12px] outline-none transition-colors focus:border-accent"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="absolute right-2 top-2 text-muted hover:text-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          aria-label="Filter internal status"
-          className="h-8 border border-rule-strong bg-canvas px-2 text-[12px]"
-        >
-          <option value="all">All Internal Statuses</option>
-          {KANBAN_LANES.map((l) => (
-            <option key={l.status} value={l.status}>
-              {l.title}
-            </option>
+
+        {/* Quick Payment Chips */}
+        <div className="flex items-center border border-rule bg-canvas p-0.5 shrink-0">
+          {(
+            [
+              { key: "all", label: "All Pay" },
+              { key: "paid", label: "Paid" },
+              { key: "pending", label: "Pending" },
+            ] as const
+          ).map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => setPaymentChip(chip.key)}
+              className={`px-2.5 py-1 font-mono text-[10px] uppercase transition-colors ${
+                paymentChip === chip.key
+                  ? "bg-ink text-surface font-semibold"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              {chip.label}
+            </button>
           ))}
-        </select>
-        <select
-          value={priorityFilter}
-          onChange={(e) => setPriorityFilter(e.target.value)}
-          aria-label="Filter priority"
-          className="h-8 border border-rule-strong bg-canvas px-2 text-[12px]"
-        >
-          <option value="all">All Priorities</option>
-          <option value="urgent">Urgent</option>
-          <option value="high">High</option>
-          <option value="normal">Normal</option>
-          <option value="low">Low</option>
-        </select>
-        {userRole !== "staff" && (
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 shrink-0">
           <select
-            value={staffFilter}
-            onChange={(e) => setStaffFilter(e.target.value)}
-            aria-label="Filter assignee"
-            className="h-8 border border-rule-strong bg-canvas px-2 text-[12px]"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter internal status"
+            className="h-8 border border-rule-strong bg-canvas px-2 text-[12px] outline-none focus:border-accent"
           >
-            <option value="all">All Assignees</option>
-            <option value="unassigned">Unassigned Only</option>
-            {staffMembers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.profile?.full_name || s.staff_code}
+            <option value="all">All Stages</option>
+            {KANBAN_LANES.map((l) => (
+              <option key={l.status} value={l.status}>
+                {l.title}
               </option>
             ))}
           </select>
-        )}
-        <div className="flex items-center gap-1.5">
-          <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+
           <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            aria-label="Sort orders"
-            className="h-8 w-full border border-rule-strong bg-canvas px-2 text-[12px]"
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            aria-label="Filter priority"
+            className="h-8 border border-rule-strong bg-canvas px-2 text-[12px] outline-none focus:border-accent"
           >
-            <option value="oldest">Oldest First (FIFO)</option>
-            <option value="newest">Newest First</option>
-            <option value="priority">Priority First</option>
-            <option value="value_desc">Highest Value</option>
+            <option value="all">All Priorities</option>
+            <option value="urgent">Urgent</option>
+            <option value="high">High</option>
+            <option value="normal">Normal</option>
+            <option value="low">Low</option>
           </select>
+
+          <div className="flex items-center gap-1 border border-rule-strong bg-canvas px-2">
+            <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              aria-label="Sort orders"
+              className="h-8 w-full bg-transparent text-[12px] outline-none"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="priority">Priority First</option>
+              <option value="value_desc">Highest Value</option>
+            </select>
+          </div>
         </div>
       </div>
 
-      {/* Bulk Action Bar (Team Lead only) */}
+      {/* Bulk Stage Bar (Team Lead only — no staff assignment controls) */}
       {userRole === "team_lead" && selectedIds.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border border-accent bg-accent-soft px-3 py-2 text-[12px]">
+        <div className="flex flex-wrap items-center gap-2 border border-accent bg-accent-soft px-3 py-2 text-[12px] animate-kc-pop-in">
           <span className="font-mono font-semibold text-accent">
             {selectedIds.length} selected
           </span>
-          <select
-            value={bulkStaffId}
-            onChange={(e) => setBulkStaffId(e.target.value)}
-            className="h-7 border border-rule-strong bg-surface px-2 text-[12px]"
-          >
-            <option value="">Assign to staff…</option>
-            {staffMembers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.profile?.full_name || s.staff_code}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={handleBulkAssign}
-            disabled={!bulkStaffId || bulkRunning}
-            className="h-7 bg-ink px-2.5 text-[11px] font-medium text-surface disabled:opacity-40"
-          >
-            Assign
-          </button>
-
-          <span className="text-muted">|</span>
+          <span className="text-muted">· Update shared desk stage:</span>
           <select
             value={bulkStatus}
             onChange={(e) => setBulkStatus(e.target.value as InternalOrderStatus)}
             className="h-7 border border-rule-strong bg-surface px-2 text-[12px]"
           >
-            <option value="">Set status…</option>
+            <option value="">Choose stage…</option>
             {KANBAN_LANES.map((l) => (
               <option key={l.status} value={l.status}>
                 {l.title}
@@ -407,9 +481,16 @@ export function OrderWorkspace({
             type="button"
             onClick={handleBulkStatus}
             disabled={!bulkStatus || bulkRunning}
-            className="h-7 bg-accent px-2.5 text-[11px] font-medium text-accent-ink disabled:opacity-40"
+            className="h-7 bg-accent px-3 text-[11px] font-medium text-accent-ink transition-opacity disabled:opacity-40"
           >
-            Apply Status
+            Apply Stage
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedIds([])}
+            className="ml-auto font-mono text-[10px] uppercase text-muted hover:text-ink"
+          >
+            Clear
           </button>
         </div>
       )}
@@ -422,30 +503,34 @@ export function OrderWorkspace({
           description="Try clearing search filters or triggering a manual Shopify sync."
         />
       ) : viewMode === "kanban" ? (
-        /* Kanban View */
+        /* Kanban Board View */
         <div className="flex gap-3 overflow-x-auto pb-2">
           {KANBAN_LANES.map((lane) => {
-            const laneOrders = filtered.filter((o) => o.internal_status === lane.status);
+            const laneOrders = filtered.filter((o) =>
+              lane.status === "unassigned"
+                ? o.internal_status === "unassigned" || o.internal_status === "assigned"
+                : o.internal_status === lane.status
+            );
             return (
               <div
                 key={lane.status}
-                className="w-[260px] shrink-0 border border-rule bg-surface flex flex-col"
+                className="flex w-[272px] shrink-0 flex-col border border-rule bg-surface"
               >
                 <div className="flex items-center justify-between border-b border-rule bg-panel px-3 py-2">
                   <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em]">
                     {lane.title}
                   </span>
-                  <span className="font-mono text-[11px] text-muted tabular-nums">
+                  <span className="border border-rule bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink tabular-nums">
                     {laneOrders.length}
                   </span>
                 </div>
-                <div className="space-y-2 p-2 max-h-[65vh] overflow-y-auto">
+                <div className="max-h-[65vh] space-y-2 overflow-y-auto p-2">
                   {laneOrders.map((o) => (
                     <button
                       key={o.id}
                       type="button"
                       onClick={() => setDrawerOrderId(o.id)}
-                      className="w-full border border-rule bg-canvas p-2.5 text-left hover:border-accent"
+                      className="w-full border border-rule bg-canvas p-2.5 text-left transition-all duration-150 hover:border-accent hover:bg-surface active:scale-[0.99]"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-[12px] font-semibold text-accent">
@@ -456,8 +541,13 @@ export function OrderWorkspace({
                       <div className="mt-1 truncate text-[12px] font-medium text-ink">
                         {o.customer_name}
                       </div>
-                      <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-muted">
-                        <span>{o.assigned_staff_name || "Unassigned"}</span>
+                      <div className="mt-1 truncate text-[11px] text-muted">
+                        {o.items[0]?.product_title || "No line items"}
+                      </div>
+                      <div className="mt-2 flex items-center justify-between border-t border-rule pt-1.5 font-mono text-[10px] text-muted">
+                        <span>
+                          {o.currency} {o.total_amount.toLocaleString("en-IN")}
+                        </span>
                         <span>{formatPendingDuration(o.shopify_created_at)}</span>
                       </div>
                     </button>
@@ -473,13 +563,13 @@ export function OrderWorkspace({
           })}
         </div>
       ) : viewMode === "list" ? (
-        /* Mobile / Compact Card List View */
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        /* Card Grid View */
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((o) => (
             <div
               key={o.id}
               onClick={() => setDrawerOrderId(o.id)}
-              className="cursor-pointer border border-rule bg-surface p-3 hover:border-accent"
+              className="cursor-pointer border border-rule bg-surface p-3.5 transition-all duration-150 hover:border-accent hover:bg-panel/30 active:scale-[0.99]"
             >
               <div className="flex items-center justify-between">
                 <span className="font-mono text-[13px] font-semibold text-accent">
@@ -488,32 +578,36 @@ export function OrderWorkspace({
                 <InternalStatusBadge status={o.internal_status} />
               </div>
               <div className="mt-1.5 flex items-center justify-between text-[13px]">
-                <span className="font-medium truncate">{o.customer_name}</span>
+                <span className="truncate font-medium text-ink">{o.customer_name}</span>
                 <span className="font-mono font-semibold tabular-nums">
                   {o.currency} {o.total_amount.toLocaleString("en-IN")}
                 </span>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <div className="mt-1 truncate text-[11px] text-muted">
+                {o.items[0]?.product_title || "—"}
+                {o.items.length > 1 ? ` +${o.items.length - 1} items` : ""}
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 <PaymentStatusBadge status={o.shopify_payment_status} />
                 <FulfillmentStatusBadge status={o.shopify_fulfillment_status} />
                 <PriorityTag priority={o.priority} />
               </div>
-              <div className="mt-2 flex items-center justify-between border-t border-rule pt-2 font-mono text-[11px] text-muted">
-                <span>{o.assigned_staff_name || "Unassigned"}</span>
-                <span>Pending {formatPendingDuration(o.shopify_created_at)}</span>
+              <div className="mt-2.5 flex items-center justify-between border-t border-rule pt-2 font-mono text-[10px] text-muted">
+                <span>Sasi · Nithiya · Kumutha</span>
+                <span>{formatIstDateTime(o.shopify_created_at)}</span>
               </div>
             </div>
           ))}
         </div>
       ) : (
-        /* Structured Data Grid Table + Responsive Mobile List Fallback */
+        /* Shopify-Style Smooth Table + Responsive Mobile List Fallback */
         <>
           <div className="hidden md:block overflow-x-auto border border-rule bg-surface">
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
                   {userRole === "team_lead" && (
-                    <th className="w-9 px-3 py-2">
+                    <th className="w-9 px-3 py-2.5">
                       <input
                         type="checkbox"
                         checked={selectedIds.length === filtered.length && filtered.length > 0}
@@ -522,15 +616,15 @@ export function OrderWorkspace({
                       />
                     </th>
                   )}
-                  <th className="px-3 py-2">Order</th>
-                  <th className="px-3 py-2">Customer &amp; Items</th>
-                  <th className="px-3 py-2">Payment</th>
-                  <th className="px-3 py-2">Shopify</th>
-                  <th className="px-3 py-2">Internal Desk</th>
-                  <th className="px-3 py-2">Assignee</th>
-                  <th className="px-3 py-2">Priority</th>
-                  <th className="px-3 py-2 text-right">Amount</th>
-                  <th className="px-3 py-2 text-right">Age</th>
+                  <th className="px-3 py-2.5">Order</th>
+                  <th className="px-3 py-2.5">Date</th>
+                  <th className="px-3 py-2.5">Customer</th>
+                  <th className="px-3 py-2.5">Total</th>
+                  <th className="px-3 py-2.5">Payment status</th>
+                  <th className="px-3 py-2.5">Fulfillment status</th>
+                  <th className="px-3 py-2.5">Items</th>
+                  <th className="px-3 py-2.5">Desk stage</th>
+                  <th className="px-3 py-2.5 text-right">Age</th>
                 </tr>
               </thead>
               <tbody>
@@ -541,11 +635,13 @@ export function OrderWorkspace({
                     o.is_cancelled,
                     o.shopify_fulfillment_status
                   );
+                  const totalQty = o.items.reduce((sum, item) => sum + item.quantity, 0);
+                  const thumb = o.items[0]?.image_url;
                   return (
                     <tr
                       key={o.id}
                       onClick={() => setDrawerOrderId(o.id)}
-                      className="cursor-pointer hover:bg-panel/60 transition-colors"
+                      className="cursor-pointer transition-colors duration-150 hover:bg-accent-soft/25"
                     >
                       {userRole === "team_lead" && (
                         <td
@@ -563,20 +659,30 @@ export function OrderWorkspace({
                           />
                         </td>
                       )}
-                      <td className="ledger-cell font-mono font-semibold text-accent whitespace-nowrap">
-                        {o.shopify_order_number}
-                        {o.is_cancelled && (
-                          <span className="ml-1.5 text-[10px] uppercase text-crimson">
-                            CANC
+                      <td className="ledger-cell whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-semibold text-accent">
+                            {o.shopify_order_number}
                           </span>
-                        )}
-                      </td>
-                      <td className="ledger-cell max-w-[230px]">
-                        <div className="truncate font-medium text-ink">{o.customer_name}</div>
-                        <div className="truncate text-[11px] text-muted">
-                          {o.items[0]?.product_title || "—"}
-                          {o.items.length > 1 ? ` +${o.items.length - 1}` : ""}
+                          <PriorityTag priority={o.priority} />
+                          {o.is_cancelled && (
+                            <span className="border border-crimson/30 bg-crimson-soft px-1 font-mono text-[9px] uppercase text-crimson">
+                              Cancelled
+                            </span>
+                          )}
                         </div>
+                      </td>
+                      <td className="ledger-cell font-mono text-[11px] text-muted whitespace-nowrap">
+                        {formatIstDateTime(o.shopify_created_at)}
+                      </td>
+                      <td className="ledger-cell max-w-[180px]">
+                        <div className="truncate font-medium text-ink">{o.customer_name}</div>
+                        <div className="truncate font-mono text-[10px] text-muted">
+                          {o.shipping_address?.city || o.customer_phone || "—"}
+                        </div>
+                      </td>
+                      <td className="ledger-cell font-mono font-semibold tabular-nums whitespace-nowrap">
+                        {o.currency} {o.total_amount.toLocaleString("en-IN")}
                       </td>
                       <td className="ledger-cell">
                         <PaymentStatusBadge status={o.shopify_payment_status} />
@@ -584,17 +690,33 @@ export function OrderWorkspace({
                       <td className="ledger-cell">
                         <FulfillmentStatusBadge status={o.shopify_fulfillment_status} />
                       </td>
+                      <td className="ledger-cell max-w-[220px]">
+                        <div className="flex items-center gap-2">
+                          {thumb ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={thumb}
+                              alt=""
+                              className="h-7 w-7 shrink-0 border border-rule object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center border border-rule bg-panel text-muted">
+                              <Package className="h-3.5 w-3.5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="truncate text-[12px] text-ink">
+                              {o.items[0]?.product_title || "Order Items"}
+                            </div>
+                            <div className="font-mono text-[10px] text-muted">
+                              {totalQty || o.items.length} item
+                              {(totalQty || o.items.length) === 1 ? "" : "s"}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
                       <td className="ledger-cell">
                         <InternalStatusBadge status={o.internal_status} />
-                      </td>
-                      <td className="ledger-cell text-muted truncate max-w-[130px]">
-                        {o.assigned_staff_name || "Unassigned"}
-                      </td>
-                      <td className="ledger-cell">
-                        <PriorityTag priority={o.priority} />
-                      </td>
-                      <td className="ledger-cell text-right font-mono tabular-nums whitespace-nowrap">
-                        {o.currency} {o.total_amount.toLocaleString("en-IN")}
                       </td>
                       <td
                         className={`ledger-cell text-right font-mono tabular-nums whitespace-nowrap ${
@@ -616,7 +738,7 @@ export function OrderWorkspace({
               <div
                 key={o.id}
                 onClick={() => setDrawerOrderId(o.id)}
-                className="border border-rule bg-surface p-3 active:bg-panel"
+                className="border border-rule bg-surface p-3 transition-colors active:bg-panel"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[13px] font-semibold text-accent">
@@ -636,7 +758,7 @@ export function OrderWorkspace({
                   <PriorityTag priority={o.priority} />
                 </div>
                 <div className="mt-2 flex items-center justify-between border-t border-rule pt-1.5 font-mono text-[10px] text-muted">
-                  <span className="truncate">{o.assigned_staff_name || "Unassigned"}</span>
+                  <span className="truncate">{formatIstDateTime(o.shopify_created_at)}</span>
                   <span>Age {formatPendingDuration(o.shopify_created_at)}</span>
                 </div>
               </div>

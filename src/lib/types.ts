@@ -177,8 +177,12 @@ export interface ShopifyStore {
   last_health_check_at: string | null;
   last_health_status: string;
   webhook_verified: boolean;
+  auth_mode?: "client_credentials" | "oauth" | "direct_token";
   has_admin_token?: boolean;
+  has_client_id?: boolean;
+  has_client_secret?: boolean;
   has_webhook_secret?: boolean;
+  token_expires_at?: string | null;
 }
 
 export interface SyncLog {

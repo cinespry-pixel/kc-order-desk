@@ -55,8 +55,13 @@ export interface DevFixtureState {
   contentComments: ContentComment[];
   chatMessages: ChatMessage[];
   shopifySecrets: {
+    auth_mode?: "client_credentials" | "oauth" | "direct_token";
     shop_domain: string;
+    client_id?: string;
+    client_secret?: string;
     admin_token: string;
+    refresh_token?: string;
+    token_expires_at?: string | null;
     webhook_secret: string;
     api_version: string;
   };
@@ -542,10 +547,15 @@ function buildInitialDevState(): DevFixtureState {
   };
 
   const shopifySecrets = {
+    auth_mode: "client_credentials" as const,
     shop_domain: "",
+    client_id: "",
+    client_secret: "",
     admin_token: "",
+    refresh_token: "",
+    token_expires_at: null,
     webhook_secret: "",
-    api_version: "2025-01",
+    api_version: "2026-01",
   };
 
   const settings: ApplicationSettings = {

@@ -32,8 +32,7 @@ import type {
 } from "@/lib/types";
 
 const WORKFLOW_STEPS: Array<{ value: InternalOrderStatus; label: string }> = [
-  { value: "unassigned", label: "Unassigned" },
-  { value: "assigned", label: "Assigned" },
+  { value: "unassigned", label: "New Order" },
   { value: "processing", label: "Processing" },
   { value: "packing", label: "Packing" },
   { value: "ready_to_dispatch", label: "Ready to Dispatch" },
@@ -46,7 +45,6 @@ export function OrderDetailDrawer({
   open,
   onOpenChange,
   userRole,
-  staffMembers,
   pendingReasons,
   onOrderUpdated,
 }: {
@@ -55,7 +53,7 @@ export function OrderDetailDrawer({
   onOpenChange: (open: boolean) => void;
   userRole: UserRole;
   userId?: string;
-  staffMembers: StaffMember[];
+  staffMembers?: StaffMember[];
   pendingReasons: PendingReason[];
   onOrderUpdated: () => void;
 }) {
@@ -65,7 +63,7 @@ export function OrderDetailDrawer({
   const [notes, setNotes] = useState<InternalNote[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const [nextStatus, setNextStatus] = useState<InternalOrderStatus>("assigned");
+  const [nextStatus, setNextStatus] = useState<InternalOrderStatus>("processing");
   const [holdReason, setHoldReason] = useState<HoldReasonCode | "">("");
   const [holdNotes, setHoldNotes] = useState("");
   const [statusNote, setStatusNote] = useState("");
@@ -151,30 +149,6 @@ export function OrderDetailDrawer({
     }
   }
 
-  async function handleAssignStaff(staffId: string) {
-    if (!order || userRole !== "team_lead" || !staffId) return;
-    try {
-      const res = await fetch("/api/orders/bulk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          order_ids: [order.id],
-          action: "assign",
-          staff_id: staffId,
-        }),
-      });
-      if (!res.ok) throw new Error("Assignment failed");
-      pushToast(`Assigned ${order.shopify_order_number}`, { variant: "success" });
-      await loadDetail(order.id);
-      onOrderUpdated();
-    } catch (err) {
-      pushToast("Assignment failed", {
-        description: err instanceof Error ? err.message : undefined,
-        variant: "error",
-      });
-    }
-  }
-
   async function handleAddNote(e: React.FormEvent) {
     e.preventDefault();
     if (!order || !noteInput.trim()) return;
@@ -236,8 +210,11 @@ export function OrderDetailDrawer({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/40" />
-        <Dialog.Content className="fixed bottom-0 right-0 top-0 z-50 flex w-full max-w-2xl flex-col border-l border-rule-strong bg-surface text-ink">
+        <Dialog.Overlay
+          className="fixed inset-0 z-50 backdrop-blur-[2px] transition-opacity"
+          style={{ backgroundColor: "rgba(16, 16, 15, 0.45)" }}
+        />
+        <Dialog.Content className="fixed bottom-0 right-0 top-0 z-50 flex w-full max-w-2xl flex-col border-l border-rule-strong bg-surface text-ink animate-kc-drawer-in">
           <div className="flex items-center justify-between border-b border-rule px-4 py-3">
             <div>
               <Dialog.Title className="font-mono text-[15px] font-semibold">
@@ -371,39 +348,39 @@ export function OrderDetailDrawer({
                   </div>
                 </div>
 
-                {/* Assignment & Operational Status Update */}
+                {/* Shared Processing Desk & Workflow Controls */}
                 {canMutate ? (
                   <form
                     onSubmit={handleSaveStatus}
                     className="space-y-3 border border-rule-strong bg-panel p-3.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-2">
-                      <span className="editorial-label">Operational Workflow Controls</span>
-                      {userRole === "team_lead" && (
-                        <div className="flex items-center gap-2">
-                          <label className="font-mono text-[10px] uppercase text-muted">
-                            Assignee:
-                          </label>
-                          <select
-                            value={order.assigned_staff_id || ""}
-                            onChange={(e) => handleAssignStaff(e.target.value)}
-                            aria-label="Assign staff member"
-                            className="h-7 border border-rule-strong bg-surface px-2 text-[12px]"
-                          >
-                            <option value="">Unassigned</option>
-                            {staffMembers.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.profile?.full_name || s.staff_code}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                      <span className="editorial-label">Shared Order Desk Workflow</span>
+                      <span className="border border-rule bg-surface px-2 py-0.5 font-mono text-[10px] text-muted">
+                        Responsible: Sasi · Nithiya · Kumutha
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {WORKFLOW_STEPS.map((st) => (
+                        <button
+                          key={st.value}
+                          type="button"
+                          onClick={() => setNextStatus(st.value)}
+                          className={`border px-2.5 py-1 font-mono text-[11px] transition-all duration-150 ${
+                            nextStatus === st.value
+                              ? "border-accent bg-accent text-accent-ink font-semibold"
+                              : "border-rule-strong bg-surface text-ink hover:border-accent"
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="editorial-label block mb-1">Internal Status</label>
+                        <label className="editorial-label block mb-1">Stage</label>
                         <select
                           value={nextStatus}
                           onChange={(e) => setNextStatus(e.target.value as InternalOrderStatus)}

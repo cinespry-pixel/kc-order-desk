@@ -131,3 +131,48 @@ body {
 .animate-kc-ring {
   animation: kc-ring-expand 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
 }
+
+@keyframes kc-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kc-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes kc-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-kc-fade-up {
+  animation: kc-fade-up 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-kc-drawer-in {
+  animation: kc-drawer-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-kc-pop-in {
+  animation: kc-pop-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}

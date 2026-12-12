@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   RefreshCw,
-  Shuffle,
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
@@ -42,7 +41,6 @@ export function DashboardView({
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [loading, setLoading] = useState(false);
-  const [allocating, setAllocating] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
   async function refreshDashboard(from = dateFrom, to = dateTo) {
@@ -89,29 +87,6 @@ export function DashboardView({
       setDateFrom(from);
       setDateTo(today);
       refreshDashboard(from, today);
-    }
-  }
-
-  async function handleAutoAllocate() {
-    setAllocating(true);
-    try {
-      const res = await fetch("/api/orders/allocate", { method: "POST" });
-      const data = (await res.json()) as { assignedCount?: number; error?: string };
-      if (!res.ok) throw new Error(data.error || "Allocation failed");
-      pushToast(
-        data.assignedCount
-          ? `Allocated ${data.assignedCount} orders`
-          : "No eligible unassigned orders",
-        { variant: "success" }
-      );
-      await refreshDashboard();
-    } catch (err) {
-      pushToast("Auto-allocation failed", {
-        description: err instanceof Error ? err.message : undefined,
-        variant: "error",
-      });
-    } finally {
-      setAllocating(false);
     }
   }
 
@@ -235,26 +210,15 @@ export function DashboardView({
           )}
 
           {userRole === "team_lead" && (
-            <>
-              <button
-                type="button"
-                onClick={handleAutoAllocate}
-                disabled={allocating}
-                className="inline-flex h-8 items-center gap-1.5 border border-rule-strong bg-surface px-3 text-[12px] font-medium text-ink hover:bg-panel disabled:opacity-50"
-              >
-                <Shuffle className="h-3.5 w-3.5 text-accent" />
-                <span>{allocating ? "Allocating…" : "Auto-Allocate"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSyncShopify}
-                disabled={syncing}
-                className="inline-flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-medium text-accent-ink hover:opacity-95 disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-                <span>{syncing ? "Syncing…" : "Sync Shopify"}</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={handleSyncShopify}
+              disabled={syncing}
+              className="inline-flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-medium text-accent-ink transition-all duration-150 hover:opacity-95 active:scale-[0.98] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              <span>{syncing ? "Syncing…" : "Sync Shopify"}</span>
+            </button>
           )}
         </div>
       </div>
@@ -387,7 +351,7 @@ export function DashboardView({
                   <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
                     <th className="px-3 py-2">Staff</th>
                     <th className="px-3 py-2 text-right">Target</th>
-                    <th className="px-3 py-2 text-right">Assigned</th>
+                    <th className="px-3 py-2 text-right">Active Desk</th>
                     <th className="px-3 py-2 text-right">Done</th>
                     <th className="px-3 py-2 text-right">Open</th>
                     <th className="px-3 py-2 text-right">Overdue</th>
@@ -454,7 +418,7 @@ export function DashboardView({
               <div>
                 <div className="editorial-label">Immediate Attention</div>
                 <h2 className="text-[14px] font-semibold text-ink">
-                  Priority &amp; Oldest Open Orders
+                  Priority &amp; Latest Open Orders
                 </h2>
               </div>
               <Link
@@ -473,7 +437,7 @@ export function DashboardView({
                     <th className="px-2.5 py-2">Priority</th>
                     <th className="px-2.5 py-2">Internal</th>
                     <th className="px-2.5 py-2">Shopify</th>
-                    <th className="px-2.5 py-2">Assignee</th>
+                    <th className="px-2.5 py-2">Desk</th>
                     <th className="px-2.5 py-2 text-right">Age</th>
                   </tr>
                 </thead>
@@ -499,7 +463,7 @@ export function DashboardView({
                         <FulfillmentStatusBadge status={o.shopify_fulfillment_status} />
                       </td>
                       <td className="border-b border-rule px-2.5 py-2 text-[12px] text-muted truncate max-w-[115px]">
-                        {o.assigned_staff_name || "Unassigned"}
+                        Sasi · Nithiya · Kumutha
                       </td>
                       <td className="border-b border-rule px-2.5 py-2 text-[12px] text-right font-mono tabular-nums text-muted whitespace-nowrap">
                         {formatPendingDuration(o.shopify_created_at)}

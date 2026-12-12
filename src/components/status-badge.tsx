@@ -7,8 +7,8 @@ import type {
 } from "@/lib/types";
 
 const INTERNAL_LABELS: Record<InternalOrderStatus, { label: string; cls: string }> = {
-  unassigned: { label: "Unassigned", cls: "border-rule-strong bg-panel text-muted" },
-  assigned: { label: "Assigned", cls: "border-steel/40 bg-steel-soft text-steel" },
+  unassigned: { label: "New Order", cls: "border-rule-strong bg-panel text-ink" },
+  assigned: { label: "In Queue", cls: "border-steel/40 bg-steel-soft text-steel" },
   processing: { label: "Processing", cls: "border-steel/40 bg-steel-soft text-steel" },
   packing: { label: "Packing", cls: "border-amber/40 bg-amber-soft text-amber" },
   ready_to_dispatch: { label: "Ready to Dispatch", cls: "border-accent/40 bg-accent-soft text-accent" },

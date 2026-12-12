@@ -7,6 +7,17 @@ import type {
   ShopifyPaymentStatus,
 } from "@/lib/types";
 
+export const REQUIRED_SHOPIFY_SCOPES = [
+  "read_orders",
+  "read_all_orders",
+  "read_products",
+  "read_customers",
+  "read_assigned_fulfillment_orders",
+  "write_assigned_fulfillment_orders",
+  "read_merchant_managed_fulfillment_orders",
+  "write_merchant_managed_fulfillment_orders",
+];
+
 export interface ShopifyConfig {
   shopDomain: string;
   adminToken: string;
@@ -29,7 +40,7 @@ export function getShopifyServerConfig(overrides?: {
     overrides?.shopDomain || process.env.SHOPIFY_STORE_DOMAIN
   );
   const adminToken = overrides?.adminToken || process.env.SHOPIFY_ADMIN_API_TOKEN;
-  const apiVersion = overrides?.apiVersion || process.env.SHOPIFY_API_VERSION || "2025-01";
+  const apiVersion = overrides?.apiVersion || process.env.SHOPIFY_API_VERSION || "2026-01";
   const webhookSecret = overrides?.webhookSecret || process.env.SHOPIFY_WEBHOOK_SECRET;
 
   if (
@@ -42,6 +53,172 @@ export function getShopifyServerConfig(overrides?: {
   }
 
   return { shopDomain, adminToken, apiVersion, webhookSecret };
+}
+
+export interface ShopifyTokenExchangeResult {
+  access_token: string;
+  scope?: string;
+  expires_in?: number;
+  expires_at?: string | null;
+  refresh_token?: string;
+}
+
+export async function exchangeShopifyClientCredentials(
+  shopDomain: string,
+  clientId: string,
+  clientSecret: string
+): Promise<ShopifyTokenExchangeResult> {
+  const domain = normalizeShopifyDomain(shopDomain);
+  const res = await fetch(`https://${domain}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: "client_credentials",
+    }),
+    cache: "no-store",
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    access_token?: string;
+    scope?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!res.ok || !data.access_token) {
+    const code = data.error || `HTTP ${res.status}`;
+    const desc = data.error_description || "Token exchange failed";
+    if (code === "shop_not_permitted") {
+      throw new Error(
+        "Shopify returned shop_not_permitted for Client Credentials (app and store belong to different organizations). Click 'Install via Shopify OAuth' instead."
+      );
+    }
+    throw new Error(`Shopify auth failed (${code}): ${desc}`);
+  }
+
+  const expiresIn = typeof data.expires_in === "number" ? data.expires_in : 86400;
+  return {
+    access_token: data.access_token,
+    scope: data.scope,
+    expires_in: expiresIn,
+    expires_at: new Date(Date.now() + expiresIn * 1000).toISOString(),
+  };
+}
+
+export async function exchangeShopifyOAuthCode(
+  shopDomain: string,
+  clientId: string,
+  clientSecret: string,
+  code: string
+): Promise<ShopifyTokenExchangeResult> {
+  const domain = normalizeShopifyDomain(shopDomain);
+  const res = await fetch(`https://${domain}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_id: clientId,
+      client_secret: clientSecret,
+      code,
+    }),
+    cache: "no-store",
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    access_token?: string;
+    scope?: string;
+    expires_in?: number;
+    refresh_token?: string;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!res.ok || !data.access_token) {
+    throw new Error(
+      `Shopify OAuth token exchange failed: ${data.error_description || data.error || res.status}`
+    );
+  }
+
+  return {
+    access_token: data.access_token,
+    scope: data.scope,
+    expires_in: data.expires_in,
+    expires_at:
+      typeof data.expires_in === "number"
+        ? new Date(Date.now() + data.expires_in * 1000).toISOString()
+        : null,
+    refresh_token: data.refresh_token,
+  };
+}
+
+export async function refreshShopifyOAuthToken(
+  shopDomain: string,
+  clientId: string,
+  clientSecret: string,
+  refreshToken: string
+): Promise<ShopifyTokenExchangeResult> {
+  const domain = normalizeShopifyDomain(shopDomain);
+  const res = await fetch(`https://${domain}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+    }),
+    cache: "no-store",
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    access_token?: string;
+    scope?: string;
+    expires_in?: number;
+    refresh_token?: string;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!res.ok || !data.access_token) {
+    throw new Error(
+      `Shopify OAuth refresh failed: ${data.error_description || data.error || res.status}`
+    );
+  }
+
+  return {
+    access_token: data.access_token,
+    scope: data.scope,
+    expires_in: data.expires_in,
+    expires_at:
+      typeof data.expires_in === "number"
+        ? new Date(Date.now() + data.expires_in * 1000).toISOString()
+        : null,
+    refresh_token: data.refresh_token || refreshToken,
+  };
+}
+
+export function verifyShopifyOAuthHmac(
+  searchParams: URLSearchParams,
+  clientSecret: string
+): boolean {
+  const hmac = searchParams.get("hmac");
+  if (!hmac || !clientSecret) return false;
+  const pairs: string[] = [];
+  const keys = Array.from(new Set(Array.from(searchParams.keys())))
+    .filter((k) => k !== "hmac" && k !== "signature")
+    .sort();
+  for (const key of keys) {
+    const val = searchParams.get(key) || "";
+    pairs.push(`${key}=${val}`);
+  }
+  const message = pairs.join("&");
+  const digest = crypto.createHmac("sha256", clientSecret).update(message).digest("hex");
+  const a = Buffer.from(digest, "utf8");
+  const b = Buffer.from(hmac, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 export function verifyShopifyWebhookSignature(
@@ -62,7 +239,7 @@ export function verifyShopifyWebhookSignature(
 
 const ORDERS_GRAPHQL_QUERY = `
   query FetchOrders($first: Int!, $after: String, $query: String) {
-    orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: false) {
+    orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
       pageInfo {
         hasNextPage
         endCursor

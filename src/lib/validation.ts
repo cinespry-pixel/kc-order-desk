@@ -199,7 +199,13 @@ export const shopifyConfigSchema = z.object({
         .string()
         .regex(/^[a-z0-9-]+\.myshopify\.com$/i, "Use a valid *.myshopify.com domain")
     ),
-  api_version: z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM format e.g. 2025-01"),
+  api_version: z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM format e.g. 2026-01"),
+  auth_mode: z
+    .enum(["client_credentials", "oauth", "direct_token"])
+    .optional()
+    .default("client_credentials"),
+  client_id: z.string().trim().optional(),
+  client_secret: z.string().trim().optional(),
   admin_token: z.string().trim().optional(),
   webhook_secret: z.string().trim().optional(),
   sync_all_previous: z.boolean().optional().default(false),

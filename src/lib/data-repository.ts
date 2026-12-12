@@ -20,10 +20,14 @@ import {
 } from "@/lib/integrations/whatsapp";
 import {
   createExplicitShopifyFulfillment,
+  exchangeShopifyClientCredentials,
+  exchangeShopifyOAuthCode,
   fetchShopifyOrdersPage,
   getShopifyServerConfig,
   normalizeShopifyGraphqlOrder,
+  refreshShopifyOAuthToken,
   testShopifyConnection,
+  verifyShopifyOAuthHmac,
 } from "@/lib/integrations/shopify";
 import { getIstBusinessDate, getIstTimeHHMM, isWorkingDayIst } from "@/lib/timezone";
 import type {
@@ -225,7 +229,10 @@ export async function listOrdersForSession(
       if (!hay.includes(q)) return false;
     }
     return true;
-  });
+  }).sort(
+    (a, b) =>
+      new Date(b.shopify_created_at).getTime() - new Date(a.shopify_created_at).getTime()
+  );
 }
 
 export async function getOrderDetailForSession(
@@ -927,8 +934,24 @@ export async function getIntegrationsAndSettings(session: SessionContext): Promi
   const mapSetting = <T,>(k: string, fallback: T): T =>
     ((appSettingsRes.data?.find((r) => r.key === k)?.value as T | undefined) ?? fallback);
 
+  const secRow = mapSetting<Record<string, unknown>>("shopify_secrets", {});
+  const baseStore = (storeRes.data as ShopifyStore | null) || null;
+  const shopifyStore: ShopifyStore | null = baseStore
+    ? {
+        ...baseStore,
+        auth_mode: (secRow.auth_mode as ShopifyStore["auth_mode"]) || "client_credentials",
+        has_admin_token: Boolean(secRow.admin_token || process.env.SHOPIFY_ADMIN_API_TOKEN),
+        has_client_id: Boolean(secRow.client_id || process.env.SHOPIFY_CLIENT_ID),
+        has_client_secret: Boolean(secRow.client_secret || process.env.SHOPIFY_CLIENT_SECRET),
+        has_webhook_secret: Boolean(
+          secRow.webhook_secret || secRow.client_secret || process.env.SHOPIFY_WEBHOOK_SECRET
+        ),
+        token_expires_at: (secRow.token_expires_at as string | null) || null,
+      }
+    : null;
+
   return {
-    shopifyStore: (storeRes.data as ShopifyStore | null) || null,
+    shopifyStore,
     syncLogs: (syncRes.data || []) as SyncLog[],
     webhookEvents: (whRes.data || []) as WebhookEvent[],
     recipients: (recRes.data || []) as NotificationRecipient[],
@@ -984,7 +1007,7 @@ async function getEffectiveShopifyConfig(isDev: boolean) {
       shopDomain: state.shopifySecrets.shop_domain || state.shopifyStore.shop_domain,
       adminToken: state.shopifySecrets.admin_token,
       apiVersion: state.shopifySecrets.api_version || state.shopifyStore.api_version,
-      webhookSecret: state.shopifySecrets.webhook_secret,
+      webhookSecret: state.shopifySecrets.webhook_secret || state.shopifySecrets.client_secret,
     });
   }
   const admin = createSupabaseAdminClient();
@@ -994,17 +1017,171 @@ async function getEffectiveShopifyConfig(isDev: boolean) {
     .eq("key", "shopify_secrets")
     .maybeSingle() || { data: null };
   const sec = (data?.value || {}) as {
+    auth_mode?: "client_credentials" | "oauth" | "direct_token";
     shop_domain?: string;
+    client_id?: string;
+    client_secret?: string;
     admin_token?: string;
+    refresh_token?: string;
+    token_expires_at?: string | null;
     api_version?: string;
     webhook_secret?: string;
   };
+
+  let adminToken = sec.admin_token || process.env.SHOPIFY_ADMIN_API_TOKEN || "";
+  const shopDomain = sec.shop_domain || process.env.SHOPIFY_STORE_DOMAIN || "";
+  const clientId = sec.client_id || process.env.SHOPIFY_CLIENT_ID || "";
+  const clientSecret = sec.client_secret || process.env.SHOPIFY_CLIENT_SECRET || "";
+  const expiresAtMs = sec.token_expires_at ? new Date(sec.token_expires_at).getTime() : 0;
+  const needsRefresh =
+    Boolean(clientId && clientSecret && shopDomain) &&
+    (!adminToken || (expiresAtMs > 0 && expiresAtMs - Date.now() < 5 * 60 * 1000));
+
+  if (needsRefresh && admin) {
+    try {
+      const minted = sec.refresh_token
+        ? await refreshShopifyOAuthToken(shopDomain, clientId, clientSecret, sec.refresh_token)
+        : await exchangeShopifyClientCredentials(shopDomain, clientId, clientSecret);
+      adminToken = minted.access_token;
+      await admin.from("application_settings").upsert({
+        key: "shopify_secrets",
+        value: {
+          ...sec,
+          shop_domain: shopDomain,
+          admin_token: minted.access_token,
+          refresh_token: minted.refresh_token || sec.refresh_token || "",
+          token_expires_at: minted.expires_at || null,
+        },
+      });
+    } catch {
+      // Fall back to existing token if refresh failed temporarily
+    }
+  }
+
   return getShopifyServerConfig({
-    shopDomain: sec.shop_domain,
-    adminToken: sec.admin_token,
+    shopDomain,
+    adminToken,
     apiVersion: sec.api_version,
-    webhookSecret: sec.webhook_secret,
+    webhookSecret: sec.webhook_secret || clientSecret,
   });
+}
+
+export async function getStoredShopifyOAuthCredentials(isDev: boolean) {
+  if (isDev) {
+    const { readDevState } = await getDevLib();
+    const s = readDevState().shopifySecrets;
+    return {
+      shop_domain: s.shop_domain,
+      client_id: s.client_id || "",
+      client_secret: s.client_secret || "",
+    };
+  }
+  const admin = createSupabaseAdminClient();
+  const { data } = await admin
+    ?.from("application_settings")
+    .select("value")
+    .eq("key", "shopify_secrets")
+    .maybeSingle() || { data: null };
+  const sec = (data?.value || {}) as Record<string, string>;
+  return {
+    shop_domain: sec.shop_domain || process.env.SHOPIFY_STORE_DOMAIN || "",
+    client_id: sec.client_id || process.env.SHOPIFY_CLIENT_ID || "",
+    client_secret: sec.client_secret || process.env.SHOPIFY_CLIENT_SECRET || "",
+  };
+}
+
+export async function completeShopifyOAuthCallback(
+  session: SessionContext,
+  searchParams: URLSearchParams
+) {
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only Team Lead can install Shopify App");
+  }
+  const shop = searchParams.get("shop") || "";
+  const code = searchParams.get("code") || "";
+  if (!shop || !code) throw new Error("Missing shop or code from Shopify OAuth callback");
+
+  const creds = await getStoredShopifyOAuthCredentials(session.isDevFixture);
+  if (!creds.client_id || !creds.client_secret) {
+    throw new Error("Save your Shopify Client ID and Client Secret before starting OAuth");
+  }
+  if (!verifyShopifyOAuthHmac(searchParams, creds.client_secret)) {
+    throw new Error("Invalid Shopify OAuth HMAC signature");
+  }
+
+  const minted = await exchangeShopifyOAuthCode(
+    shop,
+    creds.client_id,
+    creds.client_secret,
+    code
+  );
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState } = await getDevLib();
+    const state = readDevState();
+    state.shopifySecrets = {
+      ...state.shopifySecrets,
+      auth_mode: "oauth",
+      shop_domain: shop,
+      admin_token: minted.access_token,
+      refresh_token: minted.refresh_token || "",
+      token_expires_at: minted.expires_at || null,
+    };
+    state.shopifyStore = {
+      ...state.shopifyStore,
+      shop_domain: shop,
+      auth_mode: "oauth",
+      is_connected: true,
+      has_admin_token: true,
+      has_client_id: true,
+      has_client_secret: true,
+      last_health_status: "healthy",
+      last_health_check_at: new Date().toISOString(),
+      token_expires_at: minted.expires_at || null,
+    };
+    writeDevState(state);
+    return;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+  const { data: existing } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "shopify_secrets")
+    .maybeSingle();
+  const prev = (existing?.value || {}) as Record<string, unknown>;
+
+  await admin.from("application_settings").upsert({
+    key: "shopify_secrets",
+    value: {
+      ...prev,
+      auth_mode: "oauth",
+      shop_domain: shop,
+      client_id: creds.client_id,
+      client_secret: creds.client_secret,
+      admin_token: minted.access_token,
+      refresh_token: minted.refresh_token || "",
+      token_expires_at: minted.expires_at || null,
+      webhook_secret: (prev.webhook_secret as string) || creds.client_secret,
+    },
+    updated_by: session.user.id,
+  });
+
+  await admin
+    .from("shopify_stores")
+    .upsert(
+      {
+        store_name: "K. Chinnadurai & Co.",
+        shop_domain: shop,
+        api_version: (prev.api_version as string) || "2026-01",
+        is_primary: true,
+        is_connected: true,
+        last_health_status: "healthy",
+        last_health_check_at: new Date().toISOString(),
+      },
+      { onConflict: "shop_domain" }
+    );
 }
 
 export async function saveShopifyManualConfig(
@@ -1013,6 +1190,9 @@ export async function saveShopifyManualConfig(
     store_name: string;
     shop_domain: string;
     api_version: string;
+    auth_mode?: "client_credentials" | "oauth" | "direct_token";
+    client_id?: string;
+    client_secret?: string;
     admin_token?: string;
     webhook_secret?: string;
   }
@@ -1021,12 +1201,20 @@ export async function saveShopifyManualConfig(
     throw new Error("Only Team Lead can configure Shopify credentials");
   }
 
+  const mode = input.auth_mode || "client_credentials";
+
   if (session.isDevFixture) {
     const { readDevState, writeDevState, newUuid } = await getDevLib();
     const state = readDevState();
     state.shopifySecrets = {
+      ...state.shopifySecrets,
+      auth_mode: mode,
       shop_domain: input.shop_domain,
       api_version: input.api_version,
+      client_id: input.client_id ? input.client_id : state.shopifySecrets.client_id || "",
+      client_secret: input.client_secret
+        ? input.client_secret
+        : state.shopifySecrets.client_secret || "",
       admin_token: input.admin_token ? input.admin_token : state.shopifySecrets.admin_token,
       webhook_secret: input.webhook_secret
         ? input.webhook_secret
@@ -1037,9 +1225,18 @@ export async function saveShopifyManualConfig(
       store_name: input.store_name,
       shop_domain: input.shop_domain,
       api_version: input.api_version,
+      auth_mode: mode,
       has_admin_token: Boolean(state.shopifySecrets.admin_token),
-      has_webhook_secret: Boolean(state.shopifySecrets.webhook_secret),
-      last_health_status: state.shopifySecrets.admin_token ? "configured" : "unconfigured",
+      has_client_id: Boolean(state.shopifySecrets.client_id),
+      has_client_secret: Boolean(state.shopifySecrets.client_secret),
+      has_webhook_secret: Boolean(
+        state.shopifySecrets.webhook_secret || state.shopifySecrets.client_secret
+      ),
+      last_health_status:
+        state.shopifySecrets.admin_token ||
+        (state.shopifySecrets.client_id && state.shopifySecrets.client_secret)
+          ? "configured"
+          : "unconfigured",
     };
     state.auditLogs.unshift({
       id: newUuid(),
@@ -1051,6 +1248,7 @@ export async function saveShopifyManualConfig(
       metadata: {
         shop_domain: input.shop_domain,
         api_version: input.api_version,
+        auth_mode: mode,
         has_token: Boolean(state.shopifySecrets.admin_token),
       },
       created_at: new Date().toISOString(),
@@ -1069,11 +1267,31 @@ export async function saveShopifyManualConfig(
     .maybeSingle();
   const prev = (existing?.value || {}) as Record<string, string>;
 
+  const nextClientId = input.client_id || prev.client_id || "";
+  const nextClientSecret = input.client_secret || prev.client_secret || "";
+  let nextAdminToken = input.admin_token || prev.admin_token || "";
+  let tokenExpiresAt: string | null = prev.token_expires_at || null;
+
+  if (mode === "client_credentials" && nextClientId && nextClientSecret && !input.admin_token) {
+    const minted = await exchangeShopifyClientCredentials(
+      input.shop_domain,
+      nextClientId,
+      nextClientSecret
+    );
+    nextAdminToken = minted.access_token;
+    tokenExpiresAt = minted.expires_at || null;
+  }
+
   const nextSecrets = {
+    auth_mode: mode,
     shop_domain: input.shop_domain,
     api_version: input.api_version,
-    admin_token: input.admin_token || prev.admin_token || "",
-    webhook_secret: input.webhook_secret || prev.webhook_secret || "",
+    client_id: nextClientId,
+    client_secret: nextClientSecret,
+    admin_token: nextAdminToken,
+    refresh_token: prev.refresh_token || "",
+    token_expires_at: tokenExpiresAt,
+    webhook_secret: input.webhook_secret || prev.webhook_secret || nextClientSecret || "",
   };
   await admin.from("application_settings").upsert({
     key: "shopify_secrets",
@@ -1089,7 +1307,12 @@ export async function saveShopifyManualConfig(
         shop_domain: input.shop_domain,
         api_version: input.api_version,
         is_primary: true,
-        last_health_status: nextSecrets.admin_token ? "configured" : "unconfigured",
+        is_connected: Boolean(nextSecrets.admin_token),
+        last_health_status: nextSecrets.admin_token
+          ? "configured"
+          : nextClientId && nextClientSecret
+            ? "awaiting_oauth"
+            : "unconfigured",
       },
       { onConflict: "shop_domain" }
     )
@@ -1098,8 +1321,12 @@ export async function saveShopifyManualConfig(
 
   return {
     ...(store as ShopifyStore),
+    auth_mode: mode,
     has_admin_token: Boolean(nextSecrets.admin_token),
+    has_client_id: Boolean(nextSecrets.client_id),
+    has_client_secret: Boolean(nextSecrets.client_secret),
     has_webhook_secret: Boolean(nextSecrets.webhook_secret),
+    token_expires_at: tokenExpiresAt,
   };
 }
 
@@ -1337,10 +1564,22 @@ export async function testShopifyConnectionAction(session: SessionContext) {
   if (!config) {
     return {
       connected: false,
-      message: "Enter your MyShopify domain and Admin API access token first.",
+      message: "Enter your MyShopify domain and App Client ID/Secret (or Admin token) first.",
     };
   }
   const shop = await testShopifyConnection(config);
+  const nowIso = new Date().toISOString();
+  if (!session.isDevFixture) {
+    const admin = createSupabaseAdminClient();
+    await admin
+      ?.from("shopify_stores")
+      .update({
+        is_connected: true,
+        last_health_status: "healthy",
+        last_health_check_at: nowIso,
+      })
+      .eq("shop_domain", config.shopDomain);
+  }
   return {
     connected: true,
     shop,
