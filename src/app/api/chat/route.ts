@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireApiSession } from "@/lib/api-helpers";
-import { listChatMessages, sendChatMessage } from "@/lib/data-repository";
+import {
+  getChatSidebarMetadata,
+  listChatMessages,
+  markChatChannelRead,
+  sendChatMessage,
+} from "@/lib/data-repository";
 import { createChatMessageSchema } from "@/lib/validation";
 
 export async function GET(request: Request) {
@@ -9,8 +14,19 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const channel = searchParams.get("channel") || "general";
-  const messages = await listChatMessages(auth.session, channel);
-  return NextResponse.json({ messages });
+  if (searchParams.get("markRead") === "1") {
+    await markChatChannelRead(auth.session, channel);
+  }
+  const [messages, sidebarMeta] = await Promise.all([
+    listChatMessages(auth.session, channel),
+    getChatSidebarMetadata(auth.session),
+  ]);
+  return NextResponse.json({
+    messages,
+    unreadByChannel: sidebarMeta.unreadByChannel,
+    onlineUserIds: sidebarMeta.onlineUserIds,
+    peerReadAt: sidebarMeta.peerReadAt,
+  });
 }
 
 export async function POST(request: Request) {

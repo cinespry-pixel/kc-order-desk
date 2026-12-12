@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft, Lock } from "lucide-react";
 import type { UserRole } from "@/lib/types";
 
 export function ReadOnlyBanner({
@@ -40,15 +40,15 @@ export function ReadOnlyBanner({
   return (
     <div
       role="status"
-      className="flex flex-col gap-2 border border-amber bg-amber-soft px-3.5 py-2.5 text-[12px] text-ink sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 rounded-[12px] border border-amber/30 bg-amber-soft px-4 py-3 text-[13px] text-ink sm:flex-row sm:items-center sm:justify-between"
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-2.5">
         <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
         <div>
           <span className="font-semibold">Read-Only Mode (Managing Director):</span>{" "}
           <span className="text-muted">
-            You can view all reports and settings, but editing integrations, automations, team, and
-            orders is restricted to the <strong>Team Lead</strong> role (`lead@kchinnadurai.in`).
+            You can view all analytics and reports, while operational mutations are managed by the{" "}
+            <strong className="text-ink">Team Lead</strong>.
           </span>
         </div>
       </div>
@@ -58,7 +58,7 @@ export function ReadOnlyBanner({
           type="button"
           disabled={switching}
           onClick={switchToTeamLead}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 bg-ink px-3 text-[11px] font-mono uppercase text-surface hover:opacity-90 disabled:opacity-50"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] bg-ink px-3 text-[12px] font-medium text-surface transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           <ArrowRightLeft className="h-3.5 w-3.5" />
           <span>{switching ? "Switching…" : "Switch to Team Lead (Edit Mode)"}</span>

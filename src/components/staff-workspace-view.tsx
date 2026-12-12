@@ -6,6 +6,13 @@ import { EmptyState } from "@/components/empty-state";
 import { OrderDetailDrawer } from "@/components/order-detail-drawer";
 import { InternalStatusBadge, PriorityTag } from "@/components/status-badge";
 import { useToast } from "@/components/toast-provider";
+import {
+  Button,
+  PageHeader,
+  PageTransition,
+  SectionHeader,
+  SurfaceCard,
+} from "@/components/ui/primitives";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { formatPendingDuration, getIstBusinessDate, isOrderOverdue } from "@/lib/timezone";
 import type {
@@ -40,7 +47,9 @@ export function StaffWorkspaceView({
   const [selectedStaffId, setSelectedStaffId] = useState<string>(
     user.role_id === "staff" ? user.id : staffMembers[0]?.id || ""
   );
-  const [stageFilter, setStageFilter] = useState<"all" | "processing" | "packing" | "ready_to_dispatch" | "on_hold">("all");
+  const [stageFilter, setStageFilter] = useState<
+    "all" | "processing" | "packing" | "ready_to_dispatch" | "on_hold"
+  >("all");
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -113,7 +122,10 @@ export function StaffWorkspaceView({
   );
   const onHoldOrders = sharedRemainingOrders.filter((o) => o.internal_status === "on_hold");
 
-  const dailyTarget = staffMembers.reduce((acc, s) => acc + (s.daily_target || 0), 0) || activeStaff?.daily_target || 36;
+  const dailyTarget =
+    staffMembers.reduce((acc, s) => acc + (s.daily_target || 0), 0) ||
+    activeStaff?.daily_target ||
+    36;
   const completionPct =
     dailyTarget > 0
       ? Math.min(100, Math.round((completedOrders.length / dailyTarget) * 1000) / 10)
@@ -149,229 +161,213 @@ export function StaffWorkspaceView({
   }
 
   return (
-    <div className="space-y-5 animate-kc-fade-up">
-      <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="editorial-label">
-            Shared Operations Workbench · Sasi, Nithiya &amp; Kumutha · {todayIst} (IST)
-          </div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">
-            Order Processing Desk — {activeStaff?.profile?.full_name || user.full_name}
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap border border-rule bg-surface">
-            {(
-              [
-                { key: "all", label: `All Open Orders (${sharedRemainingOrders.length})` },
-                { key: "processing", label: "Processing" },
-                { key: "packing", label: "Packing" },
-                { key: "ready_to_dispatch", label: "Ready" },
-                { key: "on_hold", label: "On Hold" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setStageFilter(tab.key)}
-                className={`px-2.5 py-1.5 font-mono text-[11px] uppercase transition-colors ${
-                  stageFilter === tab.key
-                    ? "bg-accent text-accent-ink font-semibold"
-                    : "text-muted hover:bg-panel"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          {user.role_id !== "staff" && staffMembers.length > 0 && (
-            <select
-              value={selectedStaffId}
-              onChange={(e) => setSelectedStaffId(e.target.value)}
-              className="h-8 border border-rule-strong bg-surface px-2.5 text-[12px]"
-            >
-              {staffMembers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.profile?.full_name || s.staff_code} ({s.staff_code})
-                </option>
+    <PageTransition>
+      <PageHeader
+        eyebrow={`Shared Operations Workbench · Sasi, Nithiya & Kumutha · ${todayIst} (IST)`}
+        title={`Order Processing Desk — ${activeStaff?.profile?.full_name || user.full_name}`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap rounded-[10px] border border-rule bg-surface p-0.5 shadow-card">
+              {(
+                [
+                  { key: "all", label: `All Open Orders (${sharedRemainingOrders.length})` },
+                  { key: "processing", label: "Processing" },
+                  { key: "packing", label: "Packing" },
+                  { key: "ready_to_dispatch", label: "Ready" },
+                  { key: "on_hold", label: "On Hold" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStageFilter(tab.key)}
+                  className={`rounded-[8px] px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
+                    stageFilter === tab.key
+                      ? "bg-accent text-accent-ink"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {tab.label}
+                </button>
               ))}
-            </select>
-          )}
-        </div>
-      </div>
-
-      {/* Shared Desk Metrics Strip */}
-      <div className="grid grid-cols-2 divide-y sm:divide-x divide-rule border border-rule-strong bg-surface sm:grid-cols-3 lg:grid-cols-6">
-        <div className="p-3">
-          <div className="editorial-label">Open Queue</div>
-          <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
-            {sharedRemainingOrders.length}
-          </div>
-        </div>
-        <div className="p-3">
-          <div className="editorial-label">Today&apos;s New</div>
-          <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-accent">
-            {todaysOrders.length}
-          </div>
-        </div>
-        <div className="p-3">
-          <div className="editorial-label">Completed</div>
-          <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-emerald">
-            {completedOrders.length}
-          </div>
-        </div>
-        <div className="p-3">
-          <div className="editorial-label">Overdue</div>
-          <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-crimson">
-            {overdueOrders.length}
-          </div>
-        </div>
-        <div className="p-3">
-          <div className="editorial-label">On Hold</div>
-          <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-amber">
-            {onHoldOrders.length}
-          </div>
-        </div>
-        <div className="p-3">
-          <div className="editorial-label">Desk Pace</div>
-          <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
-            {completedOrders.length}/{dailyTarget}{" "}
-            <span className="text-[12px] text-muted">({completionPct}%)</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Active Shared Queue (Newest First) */}
-      <section className="border border-rule bg-surface">
-        <div className="flex items-center justify-between border-b border-rule bg-panel px-4 py-2.5">
-          <div>
-            <div className="editorial-label">
-              Collaborative Shared Queue · Newest Orders First
             </div>
-            <h2 className="text-[14px] font-semibold">
-              Open Orders to Process ({visibleRemaining.length})
-            </h2>
+
+            {user.role_id !== "staff" && staffMembers.length > 0 && (
+              <select
+                value={selectedStaffId}
+                onChange={(e) => setSelectedStaffId(e.target.value)}
+                className="h-9 rounded-[10px] border border-rule-strong bg-surface px-3 text-[12px]"
+              >
+                {staffMembers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.profile?.full_name || s.staff_code} ({s.staff_code})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
-          <span className="font-mono text-[11px] text-muted">
-            Click order for notes / hold reason
-          </span>
+        }
+      />
+
+      {/* Shared Desk Metrics */}
+      <SurfaceCard padding="none">
+        <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-rule sm:grid-cols-3 lg:grid-cols-6">
+          <div className="p-4">
+            <div className="text-[12px] text-muted">Open Queue</div>
+            <div className="mt-1 text-[20px] font-semibold tabular-nums">
+              {sharedRemainingOrders.length}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[12px] text-muted">Today&apos;s New</div>
+            <div className="mt-1 text-[20px] font-semibold tabular-nums text-accent">
+              {todaysOrders.length}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[12px] text-muted">Completed</div>
+            <div className="mt-1 text-[20px] font-semibold tabular-nums text-emerald">
+              {completedOrders.length}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[12px] text-muted">Overdue</div>
+            <div className="mt-1 text-[20px] font-semibold tabular-nums text-crimson">
+              {overdueOrders.length}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[12px] text-muted">On Hold</div>
+            <div className="mt-1 text-[20px] font-semibold tabular-nums text-amber">
+              {onHoldOrders.length}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[12px] text-muted">Desk Pace</div>
+            <div className="mt-1 text-[20px] font-semibold tabular-nums">
+              {completedOrders.length}/{dailyTarget}{" "}
+              <span className="text-[13px] font-normal text-muted">({completionPct}%)</span>
+            </div>
+          </div>
         </div>
+      </SurfaceCard>
+
+      {/* Open Shared Queue */}
+      <SurfaceCard padding="none" className="overflow-hidden">
+        <SectionHeader
+          title={`Open Orders to Process (${visibleRemaining.length})`}
+          subtitle="Collaborative shared queue · Sorted newest first"
+          action={
+            <span className="text-[12px] text-muted">Click any order for notes &amp; holds</span>
+          }
+        />
 
         {visibleRemaining.length === 0 ? (
-          <EmptyState
-            icon={CheckCircle2}
-            title="All open orders completed"
-            description="No pending orders remain in this queue."
-          />
+          <div className="p-5">
+            <EmptyState
+              icon={CheckCircle2}
+              title="All open orders completed"
+              description="No pending orders remain in this queue."
+            />
+          </div>
         ) : (
           <div className="divide-y divide-rule">
             {visibleRemaining.map((o) => {
-                const next = NEXT_STAGE[o.internal_status];
-                const overdue = isOrderOverdue(
-                  o.due_at,
-                  o.internal_status,
-                  o.is_cancelled,
-                  o.shopify_fulfillment_status
-                );
-                return (
-                  <div
-                    key={o.id}
-                    className="flex flex-col gap-3 p-3.5 transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between hover:bg-accent-soft/20"
+              const next = NEXT_STAGE[o.internal_status];
+              const overdue = isOrderOverdue(
+                o.due_at,
+                o.internal_status,
+                o.is_cancelled,
+                o.shopify_fulfillment_status
+              );
+              return (
+                <div
+                  key={o.id}
+                  className="flex flex-col gap-3 p-4 transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between hover:bg-panel/45"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOrderId(o.id)}
+                    className="min-w-0 flex-1 text-left"
                   >
-                    <button
-                      type="button"
-                      onClick={() => setDrawerOrderId(o.id)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[13px] font-semibold text-accent">
-                          {o.shopify_order_number}
-                        </span>
-                        <InternalStatusBadge status={o.internal_status} />
-                        <PriorityTag priority={o.priority} />
-                        {overdue && (
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-crimson font-semibold">
-                            <Clock className="h-3 w-3" /> Overdue
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-1 text-[13px] font-medium text-ink">
-                        {o.customer_name} · {o.items[0]?.product_title}
-                        {o.items.length > 1 ? ` +${o.items.length - 1} items` : ""}
-                      </div>
-                      {o.hold_reason_code && (
-                        <div className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-amber">
-                          <PauseCircle className="h-3 w-3" />
-                          Hold: {o.hold_reason_code.replace(/_/g, " ")}
-                          {o.hold_reason_notes ? ` — ${o.hold_reason_notes}` : ""}
-                        </div>
-                      )}
-                    </button>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono text-[11px] text-muted tabular-nums">
-                        {formatPendingDuration(o.shopify_created_at)}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[14px] font-semibold text-accent tabular-nums">
+                        {o.shopify_order_number}
                       </span>
-                      {user.role_id !== "managing_director" && next && (
-                        <button
-                          type="button"
-                          disabled={busyId === o.id}
-                          onClick={() => handleQuickAdvance(o)}
-                          className="inline-flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-medium text-accent-ink transition-all duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
-                        >
-                          <span>Move to {next.replace(/_/g, " ")}</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
+                      <InternalStatusBadge status={o.internal_status} />
+                      <PriorityTag priority={o.priority} />
+                      {overdue && (
+                        <span className="inline-flex items-center gap-1 rounded-[6px] bg-crimson-soft px-2 py-0.5 text-[11px] font-semibold text-crimson">
+                          <Clock className="h-3 w-3" /> Overdue
+                        </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setDrawerOrderId(o.id)}
-                        className="h-8 border border-rule-strong bg-surface px-2.5 text-[12px] hover:border-accent hover:bg-panel"
-                      >
-                        Details
-                      </button>
                     </div>
+                    <div className="mt-1.5 text-[13px] font-medium text-ink">
+                      {o.customer_name} · {o.items[0]?.product_title}
+                      {o.items.length > 1 ? ` +${o.items.length - 1} items` : ""}
+                    </div>
+                    {o.hold_reason_code && (
+                      <div className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-amber">
+                        <PauseCircle className="h-3.5 w-3.5" />
+                        Hold: {o.hold_reason_code.replace(/_/g, " ")}
+                        {o.hold_reason_notes ? ` — ${o.hold_reason_notes}` : ""}
+                      </div>
+                    )}
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-[12px] text-muted tabular-nums">
+                      {formatPendingDuration(o.shopify_created_at)}
+                    </span>
+                    {user.role_id !== "managing_director" && next && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={busyId === o.id}
+                        onClick={() => handleQuickAdvance(o)}
+                      >
+                        <span className="capitalize">Move to {next.replace(/_/g, " ")}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                    <Button size="sm" variant="secondary" onClick={() => setDrawerOrderId(o.id)}>
+                      Details
+                    </Button>
                   </div>
-                );
-              })}
+                </div>
+              );
+            })}
           </div>
         )}
-      </section>
+      </SurfaceCard>
 
       {/* Completed Orders */}
-      <section className="border border-rule bg-surface">
-        <div className="border-b border-rule bg-panel px-4 py-2.5">
-          <div className="editorial-label">Completed History</div>
-          <h2 className="text-[14px] font-semibold">
-            Completed Orders ({completedOrders.length})
-          </h2>
-        </div>
+      <SurfaceCard padding="none" className="overflow-hidden">
+        <SectionHeader title={`Completed Orders (${completedOrders.length})`} subtitle="History" />
         <div className="divide-y divide-rule">
           {completedOrders.map((o) => (
             <button
               key={o.id}
               type="button"
               onClick={() => setDrawerOrderId(o.id)}
-              className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[12px] hover:bg-panel/50"
+              className="flex w-full items-center justify-between px-4 py-3 text-left text-[13px] transition-colors hover:bg-panel/45"
             >
-              <span className="font-mono font-semibold text-emerald">
+              <span className="font-semibold text-emerald tabular-nums">
                 {o.shopify_order_number}
               </span>
               <span className="truncate px-3 text-ink">{o.customer_name}</span>
-              <span className="font-mono text-muted shrink-0">
+              <span className="shrink-0 font-medium tabular-nums text-muted">
                 {o.currency} {o.total_amount.toLocaleString("en-IN")}
               </span>
             </button>
           ))}
           {completedOrders.length === 0 && (
-            <p className="px-4 py-6 text-center text-[12px] text-muted">
+            <p className="px-4 py-8 text-center text-[13px] text-muted">
               No completed orders recorded yet.
             </p>
           )}
         </div>
-      </section>
+      </SurfaceCard>
 
       <OrderDetailDrawer
         orderId={drawerOrderId}
@@ -385,6 +381,6 @@ export function StaffWorkspaceView({
         pendingReasons={pendingReasons}
         onOrderUpdated={reload}
       />
-    </div>
+    </PageTransition>
   );
 }

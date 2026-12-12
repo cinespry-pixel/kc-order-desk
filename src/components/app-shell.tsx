@@ -4,11 +4,15 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
   BarChart3,
   Bell,
   Briefcase,
+  Check,
   CheckSquare,
   ChevronDown,
   ChevronRight,
@@ -29,6 +33,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PauseCircle,
+  RefreshCw,
   Search,
   Settings,
   Sliders,
@@ -43,9 +48,11 @@ import { BrandMark } from "@/components/brand-mark";
 import { KcLoaderScreen } from "@/components/kc-loader";
 import { useTheme } from "@/components/theme-provider";
 import { useToast } from "@/components/toast-provider";
+import { UserAvatar } from "@/components/ui/primitives";
+import type { ShellNavCounts } from "@/lib/data-repository";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { getIstTimeHHMM } from "@/lib/timezone";
-import type { AttendanceSession, Order, Profile, UserRole } from "@/lib/types";
+import type { AttendanceSession, Order, Profile, ThemePreference, UserRole } from "@/lib/types";
 
 interface NavItem {
   label: string;
@@ -53,6 +60,8 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   category: "order_desk" | "team_hub";
   roles: UserRole[];
+  countKey?: keyof ShellNavCounts;
+  tone?: "accent" | "crimson" | "amber" | "neutral";
 }
 
 const ALL_OPS: UserRole[] = ["managing_director", "team_lead", "ecommerce_manager", "staff"];
@@ -66,38 +75,95 @@ const ALL_TEAM: UserRole[] = [
 ];
 
 const NAV_ITEMS: NavItem[] = [
-  // Category 1: Order Desk
   { label: "Overview", href: "/", icon: LayoutDashboard, category: "order_desk", roles: ALL_OPS },
   { label: "My Workspace", href: "/workspace", icon: Briefcase, category: "order_desk", roles: ALL_OPS },
-  { label: "All Orders", href: "/orders", icon: ListOrdered, category: "order_desk", roles: ALL_OPS },
-  { label: "Unfulfilled", href: "/orders/unfulfilled", icon: PackageX, category: "order_desk", roles: ALL_OPS },
+  {
+    label: "All Orders",
+    href: "/orders",
+    icon: ListOrdered,
+    category: "order_desk",
+    roles: ALL_OPS,
+    countKey: "pendingOrders",
+    tone: "neutral",
+  },
+  {
+    label: "Unfulfilled",
+    href: "/orders/unfulfilled",
+    icon: PackageX,
+    category: "order_desk",
+    roles: ALL_OPS,
+    countKey: "unfulfilledOrders",
+    tone: "amber",
+  },
   { label: "Payment Pending", href: "/orders/payment-pending", icon: CreditCard, category: "order_desk", roles: ALL_OPS },
-  { label: "Overdue", href: "/orders/overdue", icon: Clock, category: "order_desk", roles: ALL_OPS },
-  { label: "On Hold", href: "/orders/on-hold", icon: PauseCircle, category: "order_desk", roles: ALL_OPS },
+  {
+    label: "Overdue",
+    href: "/orders/overdue",
+    icon: Clock,
+    category: "order_desk",
+    roles: ALL_OPS,
+    countKey: "overdueOrders",
+    tone: "crimson",
+  },
+  {
+    label: "On Hold",
+    href: "/orders/on-hold",
+    icon: PauseCircle,
+    category: "order_desk",
+    roles: ALL_OPS,
+    countKey: "onHoldOrders",
+    tone: "neutral",
+  },
   { label: "Reports & Analytics", href: "/reports", icon: BarChart3, category: "order_desk", roles: ALL_MGMT },
   { label: "Shopify Integration", href: "/integrations/shopify", icon: Store, category: "order_desk", roles: ALL_MGMT },
   { label: "WhatsApp Integration", href: "/integrations/whatsapp", icon: MessageSquare, category: "order_desk", roles: ALL_MGMT },
 
-  // Category 2: Team & Creative Hub
-  { label: "Tasks & Updates", href: "/tasks", icon: ClipboardCheck, category: "team_hub", roles: ALL_TEAM },
+  {
+    label: "Tasks & Updates",
+    href: "/tasks",
+    icon: ClipboardCheck,
+    category: "team_hub",
+    roles: ALL_TEAM,
+    countKey: "pendingTasks",
+    tone: "neutral",
+  },
   { label: "Content Studio", href: "/content", icon: Film, category: "team_hub", roles: ALL_TEAM },
   { label: "Attendance & Shifts", href: "/attendance", icon: Timer, category: "team_hub", roles: ALL_TEAM },
   { label: "Team Chat", href: "/chat", icon: MessageCircle, category: "team_hub", roles: ALL_TEAM },
   { label: "Team Directory", href: "/team", icon: Users, category: "team_hub", roles: ALL_MGMT },
-  { label: "Notifications", href: "/notifications", icon: Bell, category: "team_hub", roles: ALL_OPS },
+  {
+    label: "Notifications",
+    href: "/notifications",
+    icon: Bell,
+    category: "team_hub",
+    roles: ALL_OPS,
+    countKey: "notifications",
+    tone: "accent",
+  },
   { label: "Activity Logs", href: "/activity", icon: Activity, category: "team_hub", roles: ALL_MGMT },
   { label: "Automation", href: "/settings/automation", icon: Sliders, category: "team_hub", roles: ALL_MGMT },
   { label: "General Settings", href: "/settings", icon: Settings, category: "team_hub", roles: ALL_MGMT },
   { label: "User Profile", href: "/profile", icon: User, category: "team_hub", roles: ALL_TEAM },
 ];
 
+const DEFAULT_COUNTS: ShellNavCounts = {
+  pendingOrders: 0,
+  unfulfilledOrders: 0,
+  overdueOrders: 0,
+  onHoldOrders: 0,
+  notifications: 0,
+  pendingTasks: 0,
+};
+
 export function AppShell({
   user,
   isDevFixture,
+  navCounts = DEFAULT_COUNTS,
   children,
 }: {
   user: Profile;
   isDevFixture: boolean;
+  navCounts?: ShellNavCounts;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -110,6 +176,7 @@ export function AppShell({
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
+  const [cmdIndex, setCmdIndex] = useState(0);
   const [orderMatches, setOrderMatches] = useState<Order[]>([]);
   const [istClock, setIstClock] = useState("");
   const [switchingRole, setSwitchingRole] = useState(false);
@@ -235,6 +302,7 @@ export function AppShell({
     if (!cmdOpen) {
       setCmdQuery("");
       setOrderMatches([]);
+      setCmdIndex(0);
       return;
     }
     const q = cmdQuery.trim();
@@ -267,9 +335,84 @@ export function AppShell({
     setTheme(next);
   }
 
-  const filteredPages = visibleNav.filter((item) =>
-    item.label.toLowerCase().includes(cmdQuery.trim().toLowerCase())
+  const filteredPages = useMemo(
+    () =>
+      visibleNav.filter((item) =>
+        item.label.toLowerCase().includes(cmdQuery.trim().toLowerCase())
+      ),
+    [visibleNav, cmdQuery]
   );
+
+  const quickActions = useMemo(() => {
+    const base = [
+      {
+        id: "theme",
+        label: `Switch theme (current: ${theme})`,
+        icon: theme === "dark" ? Sun : Moon,
+        run: () => {
+          cycleTheme();
+          setCmdOpen(false);
+        },
+      },
+      {
+        id: "attendance",
+        label: activeShift ? "Clock out active shift (IST)" : "Clock in shift now (IST)",
+        icon: Timer,
+        run: () => {
+          handleClockToggle();
+          setCmdOpen(false);
+        },
+      },
+    ];
+    if (user.role_id === "team_lead") {
+      base.push({
+        id: "sync",
+        label: "Open Shopify Sync & Orders",
+        icon: RefreshCw,
+        run: () => {
+          setCmdOpen(false);
+          setNavLoading(true);
+          router.push("/integrations/shopify");
+        },
+      });
+    }
+    return base.filter((a) =>
+      a.label.toLowerCase().includes(cmdQuery.trim().toLowerCase())
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme, activeShift, user.role_id, cmdQuery]);
+
+  const cmdItems = useMemo(() => {
+    const list: Array<{ key: string; onSelect: () => void }> = [];
+    for (const o of orderMatches) {
+      list.push({
+        key: `order-${o.id}`,
+        onSelect: () => {
+          setCmdOpen(false);
+          setNavLoading(true);
+          router.push(`/orders?search=${encodeURIComponent(o.shopify_order_number)}`);
+        },
+      });
+    }
+    for (const p of filteredPages) {
+      list.push({
+        key: `page-${p.href}`,
+        onSelect: () => {
+          setCmdOpen(false);
+          if (p.href !== pathname) setNavLoading(true);
+          router.push(p.href);
+        },
+      });
+    }
+    for (const a of quickActions) {
+      list.push({ key: `action-${a.id}`, onSelect: a.run });
+    }
+    return list;
+  }, [orderMatches, filteredPages, quickActions, pathname, router]);
+
+  useEffect(() => {
+    setCmdIndex(0);
+  }, [cmdQuery, cmdOpen]);
 
   const mobilePrimary =
     user.role_id === "creative_staff"
@@ -286,294 +429,482 @@ export function AppShell({
           { label: "Chat", href: "/chat", icon: MessageCircle },
         ];
 
+  const getCountBadge = (item: NavItem) => {
+    if (!item.countKey) return null;
+    const val = navCounts[item.countKey] || 0;
+    if (val <= 0) return null;
+    const toneCls =
+      item.tone === "crimson"
+        ? "bg-crimson-soft text-crimson"
+        : item.tone === "amber"
+          ? "bg-amber-soft text-amber"
+          : item.tone === "accent"
+            ? "bg-accent text-accent-ink"
+            : "bg-panel text-muted";
+    return (
+      <span
+        className={`ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${toneCls}`}
+      >
+        {val > 99 ? "99+" : val}
+      </span>
+    );
+  };
+
   const renderCategory = (
     title: string,
     items: NavItem[],
     isOpen: boolean,
-    toggle: () => void,
-    accentLabel: string
+    toggle: () => void
   ) => {
     if (items.length === 0) return null;
     return (
-      <div className="mb-2 border-b border-rule pb-2 last:border-b-0">
-        {!collapsed && (
+      <div className="mb-3">
+        {!collapsed ? (
           <button
             type="button"
             onClick={toggle}
-            className="flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-panel/60"
+            className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-semibold tracking-[0.02em] text-subtle transition-colors hover:text-ink"
           >
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent">
-              {title}
-            </span>
-            <span className="flex items-center gap-1 font-mono text-[9px] text-subtle">
-              <span>{accentLabel}</span>
-              {isOpen ? (
-                <ChevronDown className="h-3 w-3" />
-              ) : (
-                <ChevronRight className="h-3 w-3" />
-              )}
-            </span>
+            <span>{title}</span>
+            {isOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 transition-transform duration-150" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150" />
+            )}
           </button>
+        ) : (
+          <div className="mx-3 my-2 h-px bg-rule" />
         )}
-        {(collapsed || isOpen) && (
-          <div className="mt-0.5 space-y-0.5 px-1.5">
-            {items.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={collapsed ? item.label : undefined}
-                  className={`flex items-center gap-2.5 border-l-2 px-2.5 py-1.5 text-[13px] transition-colors ${
-                    active
-                      ? "border-accent bg-panel font-semibold text-ink"
-                      : "border-transparent text-muted hover:bg-panel-hover hover:text-ink"
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  {!collapsed && <span className="truncate">{item.label}</span>}
-                </Link>
-              );
-            })}
-          </div>
-        )}
+
+        <AnimatePresence initial={false}>
+          {(collapsed || isOpen) && (
+            <motion.div
+              initial={collapsed ? false : { opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={collapsed ? undefined : { opacity: 0, height: 0 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="mt-0.5 space-y-0.5 px-2">
+                {items.map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname === item.href;
+                  const countVal = item.countKey ? navCounts[item.countKey] : 0;
+
+                  const linkEl = (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`group relative flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] transition-colors duration-150 ${
+                        collapsed ? "justify-center px-0" : ""
+                      } ${
+                        active
+                          ? "text-accent font-semibold"
+                          : "text-muted font-medium hover:bg-panel hover:text-ink"
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="kc-sidebar-active"
+                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-[10px] bg-accent-soft"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1 justify-center md:justify-start">
+                        <span className="relative shrink-0">
+                          <Icon className="h-[17px] w-[17px]" />
+                          {collapsed && countVal > 0 && (
+                            <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent ring-2 ring-surface" />
+                          )}
+                        </span>
+                        {!collapsed && <span className="truncate">{item.label}</span>}
+                        {!collapsed && getCountBadge(item)}
+                      </span>
+                    </Link>
+                  );
+
+                  if (collapsed) {
+                    return (
+                      <Tooltip.Root key={item.href}>
+                        <Tooltip.Trigger asChild>{linkEl}</Tooltip.Trigger>
+                        <Tooltip.Portal>
+                          <Tooltip.Content
+                            side="right"
+                            sideOffset={8}
+                            className="z-50 flex items-center gap-2 rounded-[10px] border border-rule bg-surface px-3 py-1.5 text-[12px] font-medium text-ink shadow-elevated"
+                          >
+                            <span>{item.label}</span>
+                            {countVal > 0 && (
+                              <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
+                                {countVal}
+                              </span>
+                            )}
+                          </Tooltip.Content>
+                        </Tooltip.Portal>
+                      </Tooltip.Root>
+                    );
+                  }
+
+                  return linkEl;
+                })}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   };
 
   return (
-    <div className="flex min-h-screen w-full bg-canvas text-ink">
-      {navLoading && <KcLoaderScreen label="Loading Workspace…" overlay />}
-      {/* Desktop / Tablet Sidebar split into 2 categories */}
-      <aside
-        className={`hidden md:flex shrink-0 flex-col border-r border-rule bg-surface transition-[width] duration-150 ${
-          collapsed ? "w-14" : "w-[244px]"
-        }`}
-      >
-        <div className="flex h-12 items-center justify-between border-b border-rule px-3">
-          <Link href={user.role_id === "creative_staff" ? "/tasks" : "/"} className="min-w-0">
-            <BrandMark compact={collapsed} />
-          </Link>
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            className="hidden lg:inline-flex h-7 w-7 items-center justify-center text-muted hover:bg-panel hover:text-ink"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
+    <Tooltip.Provider delayDuration={180}>
+      <div className="flex min-h-screen w-full bg-canvas text-ink">
+        {navLoading && <KcLoaderScreen label="Loading workspace…" overlay />}
+
+        {/* Desktop & Tablet Collapsible Sidebar */}
+        <aside
+          className={`hidden md:flex shrink-0 flex-col border-r border-rule bg-surface transition-[width] duration-200 ease-out ${
+            collapsed ? "w-[72px]" : "w-[258px]"
+          }`}
+        >
+          <div className="flex h-14 items-center justify-between border-b border-rule px-3.5">
+            <Link
+              href={user.role_id === "creative_staff" ? "/tasks" : "/"}
+              className="min-w-0"
+            >
+              <BrandMark compact={collapsed} />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              className="hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-panel hover:text-ink"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+
+          <nav className="flex-1 overflow-y-auto py-3" aria-label="Main navigation">
+            {renderCategory(
+              "Order Desk",
+              orderDeskItems,
+              orderDeskOpen,
+              () => setOrderDeskOpen((v) => !v)
             )}
-          </button>
-        </div>
+            {renderCategory(
+              "Team & Creative",
+              teamHubItems,
+              teamHubOpen,
+              () => setTeamHubOpen((v) => !v)
+            )}
+          </nav>
 
-        <nav className="flex-1 overflow-y-auto py-2" aria-label="Main navigation">
-          {renderCategory(
-            "1 · Order Desk",
-            orderDeskItems,
-            orderDeskOpen,
-            () => setOrderDeskOpen((v) => !v),
-            `${orderDeskItems.length}`
-          )}
-          {renderCategory(
-            "2 · Team & Creative Hub",
-            teamHubItems,
-            teamHubOpen,
-            () => setTeamHubOpen((v) => !v),
-            `${teamHubItems.length}`
-          )}
-        </nav>
+          {/* Footer Profile & Quick Sign Out */}
+          <div className="border-t border-rule p-2.5">
+            {!collapsed ? (
+              <div className="flex items-center justify-between gap-2 rounded-[12px] bg-panel/60 p-2">
+                <Link
+                  href="/profile"
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[8px] transition-opacity hover:opacity-85"
+                >
+                  <UserAvatar name={user.full_name} initials={user.avatar_initials} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-semibold text-ink">
+                      {user.full_name}
+                    </div>
+                    <div className="truncate text-[11px] text-muted">
+                      {user.job_title || ROLE_LABELS[user.role_id]}
+                    </div>
+                  </div>
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-surface hover:text-crimson"
+                  aria-label="Sign out"
+                  title="Sign out"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-2">
+                <Link href="/profile" title={user.full_name}>
+                  <UserAvatar name={user.full_name} initials={user.avatar_initials} size="sm" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-panel hover:text-crimson"
+                  aria-label="Sign out"
+                  title="Sign out"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        </aside>
 
-        <div className="border-t border-rule p-2.5">
-          {!collapsed ? (
-            <div className="flex items-center justify-between gap-2">
-              <Link href="/profile" className="min-w-0 flex-1 hover:opacity-80">
-                <div className="truncate text-[12px] font-semibold text-ink">
-                  {user.full_name}
-                </div>
-                <div className="truncate font-mono text-[10px] uppercase tracking-[0.06em] text-muted">
-                  {user.job_title || ROLE_LABELS[user.role_id]}
-                </div>
+        {/* Main Workspace Container */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Top Navigation Bar */}
+          <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-rule bg-surface px-3 sm:px-5 md:px-6">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+              <Link
+                href={user.role_id === "creative_staff" ? "/tasks" : "/"}
+                className="md:hidden shrink-0"
+              >
+                <BrandMark compact />
               </Link>
               <button
                 type="button"
-                onClick={handleLogout}
-                className="inline-flex h-7 w-7 items-center justify-center border border-rule text-muted hover:bg-panel hover:text-crimson"
-                aria-label="Sign out"
-                title="Sign out & record logout time"
+                onClick={() => setCmdOpen(true)}
+                className="flex h-9 min-w-0 flex-1 max-w-[280px] items-center justify-between gap-2 rounded-[10px] border border-rule bg-canvas px-2.5 text-[13px] text-muted transition-colors hover:border-rule-strong hover:text-ink sm:flex-none sm:w-72 sm:px-3"
+                aria-label="Open global search and command palette"
               >
-                <LogOut className="h-3.5 w-3.5" />
+                <span className="flex min-w-0 items-center gap-2">
+                  <Search className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate sm:hidden">Search…</span>
+                  <span className="hidden truncate sm:inline">
+                    Search pages, orders, commands…
+                  </span>
+                </span>
+                <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded-[6px] border border-rule bg-surface px-1.5 py-0.5 text-[11px] font-medium text-subtle">
+                  <Command className="h-2.5 w-2.5" />K
+                </kbd>
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="mx-auto flex h-8 w-8 items-center justify-center border border-rule text-muted hover:bg-panel hover:text-crimson"
-              aria-label="Sign out"
-              title="Sign out"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-      </aside>
 
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Utility Header */}
-        <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-2 border-b border-rule bg-surface px-3 md:px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Link href={user.role_id === "creative_staff" ? "/tasks" : "/"} className="md:hidden">
-              <BrandMark compact />
-            </Link>
-            <button
-              type="button"
-              onClick={() => setCmdOpen(true)}
-              className="flex h-8 w-full max-w-[240px] items-center justify-between gap-2 border border-rule bg-canvas px-2.5 text-[12px] text-muted hover:border-rule-strong hover:text-ink sm:w-60"
-              aria-label="Open global search and command palette"
-            >
-              <span className="flex items-center gap-1.5 truncate">
-                <Search className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Search pages, orders…</span>
-              </span>
-              <kbd className="hidden sm:inline-flex items-center gap-0.5 border border-rule bg-surface px-1 font-mono text-[10px] text-subtle">
-                <Command className="h-2.5 w-2.5" />K
-              </kbd>
-            </button>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={handleClockToggle}
-              className={`hidden md:inline-flex h-8 items-center gap-1.5 border px-2 font-mono text-[10px] uppercase ${
-                activeShift
-                  ? "border-emerald/40 bg-emerald-soft text-emerald"
-                  : "border-rule bg-canvas text-muted hover:text-ink"
-              }`}
-              title={activeShift ? "Click to Clock Out" : "Click to Clock In"}
-            >
-              <Timer className="h-3 w-3" />
-              <span>
-                {activeShift
-                  ? `IN ${getIstTimeHHMM(new Date(activeShift.login_at))}`
-                  : "Clock In"}
-              </span>
-            </button>
-
-            {isDevFixture && (
-              <select
-                aria-label="Switch active role (Dev Fixture)"
-                disabled={switchingRole}
-                value={user.email}
-                onChange={(e) => handleDevRoleSwitch(e.target.value)}
-                className="hidden sm:inline-block h-8 border border-amber/50 bg-amber-soft px-2 font-mono text-[10px] uppercase text-ink outline-none max-w-[175px]"
+            <div className="flex shrink-0 items-center gap-2">
+              {/* Attendance Shift Pill */}
+              <button
+                type="button"
+                onClick={handleClockToggle}
+                className={`hidden md:inline-flex h-8 items-center gap-1.5 rounded-[9px] px-3 text-[12px] font-medium transition-all active:scale-[0.98] ${
+                  activeShift
+                    ? "bg-emerald-soft text-emerald border border-emerald/20"
+                    : "bg-panel text-ink hover:bg-panel-hover"
+                }`}
+                title={activeShift ? "Click to Clock Out" : "Click to Clock In"}
               >
-                <option value="lead@kchinnadurai.in">Team Lead · Deepak</option>
-                <option value="kanish@kchinnadurai.in">Ecom Mgr · Kanish</option>
-                <option value="md@kchinnadurai.in">MD · Siva Keerthivasan</option>
-                <option value="sasi@kchinnadurai.in">Orders · Sasi</option>
-                <option value="nithya@kchinnadurai.in">Orders · Nithiya</option>
-                <option value="kumutha@kchinnadurai.in">Orders · Kumutha</option>
-                <option value="sorimuthu@kchinnadurai.in">Editor · Sori Muthu</option>
-                <option value="sakthi@kchinnadurai.in">Camera · Sakthi</option>
-              </select>
-            )}
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    activeShift ? "bg-emerald animate-pulse" : "bg-subtle"
+                  }`}
+                />
+                <span>
+                  {activeShift
+                    ? `Clocked in · ${getIstTimeHHMM(new Date(activeShift.login_at))}`
+                    : "Clock in"}
+                </span>
+              </button>
 
-            <span className="hidden xl:inline-block font-mono text-[11px] tabular-nums text-muted">
-              {istClock || "— IST"}
-            </span>
-            <button
-              type="button"
-              onClick={cycleTheme}
-              className="inline-flex h-8 items-center gap-1.5 border border-rule bg-canvas px-2 text-[11px] font-mono uppercase tracking-[0.06em] text-muted hover:border-rule-strong hover:text-ink"
-              aria-label={`Switch theme (current: ${theme})`}
-            >
-              {theme === "light" && <Sun className="h-3.5 w-3.5" />}
-              {theme === "dark" && <Moon className="h-3.5 w-3.5" />}
-              {theme === "system" && <Monitor className="h-3.5 w-3.5" />}
-              <span className="hidden lg:inline">{theme}</span>
-            </button>
-            <Link
-              href="/profile"
-              className="inline-flex h-8 items-center gap-1.5 border border-rule bg-panel px-2 font-mono text-[11px] font-medium text-ink hover:border-rule-strong"
-            >
-              <span>{user.avatar_initials}</span>
-              <span className="hidden xl:inline text-muted">
-                {user.job_title || ROLE_LABELS[user.role_id]}
+              {isDevFixture && (
+                <select
+                  aria-label="Switch active role (Dev Fixture)"
+                  disabled={switchingRole}
+                  value={user.email}
+                  onChange={(e) => handleDevRoleSwitch(e.target.value)}
+                  className="hidden sm:inline-block h-8 rounded-[9px] border border-amber/30 bg-amber-soft px-2.5 text-[12px] font-medium text-ink outline-none max-w-[180px]"
+                >
+                  <option value="lead@kchinnadurai.in">Deepak (Team Lead)</option>
+                  <option value="kanish@kchinnadurai.in">Kanish (Ecom Mgr)</option>
+                  <option value="md@kchinnadurai.in">Siva Keerthivasan (MD)</option>
+                  <option value="sasi@kchinnadurai.in">Sasi (Orders)</option>
+                  <option value="nithya@kchinnadurai.in">Nithiya (Orders)</option>
+                  <option value="kumutha@kchinnadurai.in">Kumutha (Orders)</option>
+                  <option value="sorimuthu@kchinnadurai.in">Sori Muthu (Editor)</option>
+                  <option value="sakthi@kchinnadurai.in">Sakthi (Camera)</option>
+                </select>
+              )}
+
+              {/* Notifications Shortcut */}
+              {user.role_id !== "creative_staff" && (
+                <Link
+                  href="/notifications"
+                  className="relative inline-flex h-8 w-8 items-center justify-center rounded-[9px] text-muted transition-colors hover:bg-panel hover:text-ink"
+                  aria-label="Notifications"
+                  title="Notifications"
+                >
+                  <Bell className="h-4 w-4" />
+                  {navCounts.notifications > 0 && (
+                    <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-surface" />
+                  )}
+                </Link>
+              )}
+
+              {/* IST Live Clock */}
+              <span className="hidden xl:inline-block text-[12px] font-medium tabular-nums text-muted px-1">
+                {istClock || "— IST"}
               </span>
-            </Link>
-          </div>
-        </header>
 
-        <main className="min-w-0 flex-1 pb-20 md:pb-6">
-          <div className="mx-auto w-full max-w-[1680px] px-3 py-4 sm:px-5 md:py-5">
-            {children}
-          </div>
-        </main>
-      </div>
+              {/* Theme Selector */}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-rule bg-surface px-2.5 text-[12px] font-medium text-muted transition-colors hover:bg-panel hover:text-ink"
+                    aria-label={`Switch theme (current: ${theme})`}
+                  >
+                    {theme === "light" && <Sun className="h-3.5 w-3.5" />}
+                    {theme === "dark" && <Moon className="h-3.5 w-3.5" />}
+                    {theme === "system" && <Monitor className="h-3.5 w-3.5" />}
+                    <span className="hidden lg:inline capitalize">{theme}</span>
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    align="end"
+                    sideOffset={6}
+                    className="z-50 min-w-[150px] rounded-[12px] border border-rule bg-surface p-1 shadow-elevated animate-kc-pop-in"
+                  >
+                    {(
+                      [
+                        { id: "light", label: "Light", icon: Sun },
+                        { id: "dark", label: "Dark", icon: Moon },
+                        { id: "system", label: "System", icon: Monitor },
+                      ] as Array<{ id: ThemePreference; label: string; icon: React.ComponentType<{ className?: string }> }>
+                    ).map((opt) => {
+                      const Icon = opt.icon;
+                      return (
+                        <DropdownMenu.Item
+                          key={opt.id}
+                          onSelect={() => setTheme(opt.id)}
+                          className="flex cursor-pointer items-center justify-between rounded-[8px] px-2.5 py-1.5 text-[12px] text-ink outline-none hover:bg-panel"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Icon className="h-3.5 w-3.5 text-muted" />
+                            <span>{opt.label}</span>
+                          </span>
+                          {theme === opt.id && <Check className="h-3.5 w-3.5 text-accent" />}
+                        </DropdownMenu.Item>
+                      );
+                    })}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
 
-      {/* Mobile Bottom Navigation (< 768px) */}
-      <nav
-        className="fixed bottom-0 left-0 right-0 z-40 grid h-14 grid-cols-5 border-t border-rule bg-surface md:hidden"
-        aria-label="Mobile navigation"
-      >
-        {mobilePrimary.map((item) => {
-          const Icon = item.icon;
-          const active = pathname === item.href;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] ${
-                active ? "text-accent font-semibold" : "text-muted"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span className="truncate max-w-[60px]">{item.label}</span>
-            </Link>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setMobileSheetOpen(true)}
-          className="flex flex-col items-center justify-center gap-0.5 text-[10px] text-muted"
-          aria-label="More navigation pages"
-        >
-          <Menu className="h-4 w-4" />
-          <span>More</span>
-        </button>
-      </nav>
-
-      {/* Mobile Overflow Navigation Drawer (2 Categories) */}
-      <Dialog.Root open={mobileSheetOpen} onOpenChange={setMobileSheetOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/40" />
-          <Dialog.Content className="fixed bottom-0 left-0 right-0 z-50 max-h-[82vh] overflow-y-auto border-t border-rule-strong bg-surface p-4 text-ink">
-            <div className="mb-3 flex items-center justify-between border-b border-rule pb-2.5">
-              <div>
-                <Dialog.Title className="text-[14px] font-semibold">
-                  KC Order Desk Navigation
-                </Dialog.Title>
-                <p className="font-mono text-[10px] uppercase text-muted">
-                  {user.full_name} · {user.job_title || ROLE_LABELS[user.role_id]}
-                </p>
-              </div>
-              <Dialog.Close className="p-1 text-muted hover:text-ink" aria-label="Close menu">
-                <X className="h-4 w-4" />
-              </Dialog.Close>
+              {/* Profile Menu */}
+              <Link
+                href="/profile"
+                className="inline-flex h-8 items-center gap-2 rounded-[9px] border border-rule bg-surface pl-1.5 pr-2.5 text-[12px] font-medium text-ink transition-colors hover:bg-panel"
+              >
+                <UserAvatar name={user.full_name} initials={user.avatar_initials} size="xs" />
+                <span className="hidden sm:inline truncate max-w-[110px]">
+                  {user.full_name}
+                </span>
+              </Link>
             </div>
-            <div className="space-y-4">
-              {orderDeskItems.length > 0 && (
-                <div>
-                  <div className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent">
-                    1 · Order Desk
+          </header>
+
+          <main className="min-w-0 flex-1 pb-24 md:pb-8">
+            <div className="mx-auto w-full max-w-[1640px] px-4 py-5 sm:px-6 lg:px-8">
+              {children}
+            </div>
+          </main>
+        </div>
+
+        {/* Mobile Bottom Navigation (< 768px) */}
+        <nav
+          className="fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-rule bg-surface px-1 md:hidden"
+          aria-label="Mobile navigation"
+        >
+          {mobilePrimary.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex flex-col items-center justify-center gap-1 rounded-[10px] text-[11px] font-medium transition-colors ${
+                  active ? "text-accent" : "text-muted"
+                }`}
+              >
+                <span
+                  className={`flex h-7 w-11 items-center justify-center rounded-full ${
+                    active ? "bg-accent-soft" : ""
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span className="truncate max-w-[60px]">{item.label}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileSheetOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted"
+            aria-label="More navigation pages"
+          >
+            <span className="flex h-7 w-11 items-center justify-center">
+              <Menu className="h-4 w-4" />
+            </span>
+            <span>More</span>
+          </button>
+        </nav>
+
+        {/* Mobile Navigation Drawer */}
+        <Dialog.Root open={mobileSheetOpen} onOpenChange={setMobileSheetOpen}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-50 kc-scrim" />
+            <Dialog.Content className="fixed bottom-0 left-0 right-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-[20px] border-t border-rule bg-surface p-5 text-ink shadow-modal animate-kc-pop-in">
+              <div className="mb-4 flex items-center justify-between border-b border-rule pb-3">
+                <div className="flex items-center gap-2.5">
+                  <UserAvatar name={user.full_name} initials={user.avatar_initials} size="md" />
+                  <div>
+                    <Dialog.Title className="text-[14px] font-semibold">
+                      {user.full_name}
+                    </Dialog.Title>
+                    <p className="text-[12px] text-muted">
+                      {user.job_title || ROLE_LABELS[user.role_id]}
+                    </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {orderDeskItems.map((item) => {
+                </div>
+                <Dialog.Close
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-muted hover:bg-panel hover:text-ink"
+                  aria-label="Close menu"
+                >
+                  <X className="h-4 w-4" />
+                </Dialog.Close>
+              </div>
+
+              <div className="space-y-5">
+                {orderDeskItems.length > 0 && (
+                  <div>
+                    <div className="mb-2 text-[11px] font-semibold text-muted">Order Desk</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {orderDeskItems.map((item) => {
+                        const Icon = item.icon;
+                        const active = pathname === item.href;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setMobileSheetOpen(false)}
+                            className={`flex items-center gap-2 rounded-[10px] border px-3 py-2.5 text-[12px] font-medium ${
+                              active
+                                ? "border-accent/30 bg-accent-soft text-accent"
+                                : "border-rule bg-canvas text-ink"
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-2 text-[11px] font-semibold text-muted">Team &amp; Creative</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {teamHubItems.map((item) => {
                       const Icon = item.icon;
                       const active = pathname === item.href;
                       return (
@@ -581,144 +912,191 @@ export function AppShell({
                           key={item.href}
                           href={item.href}
                           onClick={() => setMobileSheetOpen(false)}
-                          className={`flex items-center gap-2 border px-2.5 py-2 text-[12px] ${
+                          className={`flex items-center gap-2 rounded-[10px] border px-3 py-2.5 text-[12px] font-medium ${
                             active
-                              ? "border-accent bg-accent-soft font-semibold text-accent"
+                              ? "border-accent/30 bg-accent-soft text-accent"
                               : "border-rule bg-canvas text-ink"
                           }`}
                         >
-                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <Icon className="h-4 w-4 shrink-0" />
                           <span className="truncate">{item.label}</span>
                         </Link>
                       );
                     })}
                   </div>
                 </div>
-              )}
 
-              <div>
-                <div className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent">
-                  2 · Team &amp; Creative Hub
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {teamHubItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = pathname === item.href;
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={() => setMobileSheetOpen(false)}
-                        className={`flex items-center gap-2 border px-2.5 py-2 text-[12px] ${
-                          active
-                            ? "border-accent bg-accent-soft font-semibold text-accent"
-                            : "border-rule bg-canvas text-ink"
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{item.label}</span>
-                      </Link>
-                    );
-                  })}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleClockToggle}
+                    className="flex h-10 items-center justify-center gap-2 rounded-[10px] bg-panel text-[13px] font-medium text-ink"
+                  >
+                    <CheckSquare className="h-4 w-4" />
+                    <span>{activeShift ? "Clock Out" : "Clock In"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="flex h-10 items-center justify-center gap-2 rounded-[10px] bg-crimson-soft text-[13px] font-medium text-crimson"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Sign Out</span>
+                  </button>
                 </div>
               </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleClockToggle}
-                  className="flex items-center justify-center gap-2 border border-rule-strong bg-panel py-2 text-[12px] font-medium"
+        {/* Global Command Palette (Ctrl/Cmd + K) */}
+        <Dialog.Root open={cmdOpen} onOpenChange={setCmdOpen}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-50 kc-scrim" />
+            <Dialog.Content className="fixed left-1/2 top-[12%] z-50 w-[calc(100vw-24px)] max-w-xl -translate-x-1/2 overflow-hidden rounded-[20px] border border-rule bg-surface text-ink shadow-modal animate-kc-pop-in">
+              <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
+              <div className="flex items-center gap-2.5 border-b border-rule px-4 py-3">
+                <Search className="h-4 w-4 shrink-0 text-muted" />
+                <input
+                  autoFocus
+                  value={cmdQuery}
+                  onChange={(e) => setCmdQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (cmdItems.length === 0) return;
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setCmdIndex((i) => (i + 1) % cmdItems.length);
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setCmdIndex((i) => (i - 1 + cmdItems.length) % cmdItems.length);
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      cmdItems[cmdIndex]?.onSelect();
+                    }
+                  }}
+                  placeholder="Jump to page, search order #KC-4081, or run action…"
+                  className="w-full bg-transparent text-[13.5px] text-ink outline-none placeholder:text-subtle"
+                />
+                <Dialog.Close
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-muted hover:bg-panel hover:text-ink"
+                  aria-label="Close command palette"
                 >
-                  <CheckSquare className="h-4 w-4" />
-                  <span>{activeShift ? "Clock Out" : "Clock In"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="flex items-center justify-center gap-2 border border-crimson/40 bg-crimson-soft py-2 text-[12px] font-medium text-crimson"
-                >
-                  <LogOut className="h-4 w-4" />
-                  Sign Out
-                </button>
+                  <X className="h-4 w-4" />
+                </Dialog.Close>
               </div>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      {/* Global Command Palette (Ctrl+K) */}
-      <Dialog.Root open={cmdOpen} onOpenChange={setCmdOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/40" />
-          <Dialog.Content className="fixed left-1/2 top-[12%] z-50 w-[calc(100vw-24px)] max-w-xl -translate-x-1/2 border border-rule-strong bg-surface text-ink">
-            <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
-            <div className="flex items-center gap-2 border-b border-rule px-3 py-2.5">
-              <Search className="h-4 w-4 text-muted" />
-              <input
-                autoFocus
-                value={cmdQuery}
-                onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder="Jump to page or search order #KC-4081, customer, SKU…"
-                className="w-full bg-transparent text-[13px] text-ink outline-none placeholder:text-subtle"
-              />
-              <Dialog.Close className="text-muted hover:text-ink" aria-label="Close command palette">
-                <X className="h-4 w-4" />
-              </Dialog.Close>
-            </div>
-            <div className="max-h-[60vh] overflow-y-auto p-2">
-              {orderMatches.length > 0 && (
-                <div className="mb-3">
-                  <div className="px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-subtle">
-                    Matching Orders
-                  </div>
-                  {orderMatches.map((o) => (
-                    <button
-                      key={o.id}
-                      type="button"
-                      onClick={() => {
-                        setCmdOpen(false);
-                        setNavLoading(true);
-                        router.push(`/orders?search=${encodeURIComponent(o.shopify_order_number)}`);
-                      }}
-                      className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[13px] hover:bg-panel"
-                    >
-                      <span className="font-mono font-semibold">{o.shopify_order_number}</span>
-                      <span className="truncate px-2 text-muted">{o.customer_name}</span>
-                      <span className="font-mono text-[11px] uppercase text-accent">
-                        {o.internal_status.replace(/_/g, " ")}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-subtle">
-                Navigation ({filteredPages.length})
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-0.5">
-                {filteredPages.map((item) => {
-                  const Icon = item.icon;
+              <div className="max-h-[60vh] overflow-y-auto p-2 space-y-3">
+                {(() => {
+                  let runningIdx = 0;
                   return (
-                    <button
-                      key={item.href}
-                      type="button"
-                      onClick={() => {
-                        setCmdOpen(false);
-                        if (item.href !== pathname) setNavLoading(true);
-                        router.push(item.href);
-                      }}
-                      className="flex items-center gap-2.5 px-2.5 py-2 text-left text-[13px] hover:bg-panel"
-                    >
-                      <Icon className="h-3.5 w-3.5 text-muted" />
-                      <span className="truncate">{item.label}</span>
-                    </button>
+                    <>
+                      {orderMatches.length > 0 && (
+                        <div>
+                          <div className="px-2.5 py-1 text-[11px] font-semibold text-subtle">
+                            Matching Orders
+                          </div>
+                          {orderMatches.map((o) => {
+                            const idx = runningIdx++;
+                            const active = idx === cmdIndex;
+                            return (
+                              <button
+                                key={o.id}
+                                type="button"
+                                onMouseEnter={() => setCmdIndex(idx)}
+                                onClick={() => {
+                                  setCmdOpen(false);
+                                  setNavLoading(true);
+                                  router.push(
+                                    `/orders?search=${encodeURIComponent(o.shopify_order_number)}`
+                                  );
+                                }}
+                                className={`flex w-full items-center justify-between rounded-[10px] px-3 py-2 text-left text-[13px] transition-colors ${
+                                  active ? "bg-accent-soft text-accent" : "hover:bg-panel"
+                                }`}
+                              >
+                                <span className="font-semibold tabular-nums">
+                                  {o.shopify_order_number}
+                                </span>
+                                <span className="truncate px-2 text-muted">{o.customer_name}</span>
+                                <span className="text-[11px] font-medium capitalize">
+                                  {o.internal_status.replace(/_/g, " ")}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {filteredPages.length > 0 && (
+                        <div>
+                          <div className="px-2.5 py-1 text-[11px] font-semibold text-subtle">
+                            Navigation
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                            {filteredPages.map((item) => {
+                              const Icon = item.icon;
+                              const idx = runningIdx++;
+                              const active = idx === cmdIndex;
+                              return (
+                                <button
+                                  key={item.href}
+                                  type="button"
+                                  onMouseEnter={() => setCmdIndex(idx)}
+                                  onClick={() => {
+                                    setCmdOpen(false);
+                                    if (item.href !== pathname) setNavLoading(true);
+                                    router.push(item.href);
+                                  }}
+                                  className={`flex items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[13px] transition-colors ${
+                                    active ? "bg-accent-soft text-accent font-medium" : "hover:bg-panel"
+                                  }`}
+                                >
+                                  <Icon className="h-4 w-4 shrink-0" />
+                                  <span className="truncate">{item.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {quickActions.length > 0 && (
+                        <div>
+                          <div className="px-2.5 py-1 text-[11px] font-semibold text-subtle">
+                            Quick Actions
+                          </div>
+                          {quickActions.map((act) => {
+                            const Icon = act.icon;
+                            const idx = runningIdx++;
+                            const active = idx === cmdIndex;
+                            return (
+                              <button
+                                key={act.id}
+                                type="button"
+                                onMouseEnter={() => setCmdIndex(idx)}
+                                onClick={act.run}
+                                className={`flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[13px] transition-colors ${
+                                  active ? "bg-accent-soft text-accent font-medium" : "hover:bg-panel"
+                                }`}
+                              >
+                                <Icon className="h-4 w-4 shrink-0" />
+                                <span>{act.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
                   );
-                })}
+                })()}
               </div>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-    </div>
+              <div className="flex items-center justify-between border-t border-rule bg-panel/60 px-4 py-2 text-[11px] text-muted">
+                <span>Use ↑ ↓ arrows to navigate, Enter to open</span>
+                <span>ESC to close</span>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      </div>
+    </Tooltip.Provider>
   );
 }

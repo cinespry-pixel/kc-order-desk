@@ -4,6 +4,13 @@ import React, { useState } from "react";
 import { Play } from "lucide-react";
 import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useToast } from "@/components/toast-provider";
+import {
+  Button,
+  PageHeader,
+  PageTransition,
+  SectionHeader,
+  SurfaceCard,
+} from "@/components/ui/primitives";
 import type {
   ApplicationSettings,
   EscalationRule,
@@ -68,7 +75,7 @@ export function AutomationSettingsView({
       };
       if (!res.ok) throw new Error("Tick failed");
       pushToast(`Operational tick completed (${data.istTime} IST)`, {
-        description: `Allocated: ${data.allocatedCount} · Escalations: ${data.escalationsTriggered}`,
+        description: `Processed · Escalations: ${data.escalationsTriggered}`,
         variant: "success",
       });
     } catch {
@@ -88,37 +95,30 @@ export function AutomationSettingsView({
   }
 
   return (
-    <div className="space-y-5">
+    <PageTransition>
       <ReadOnlyBanner userRole={userRole} isDevFixture={isDevFixture} />
-      <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="editorial-label">
-            Supabase Cron &amp; Edge Functions · Asia/Kolkata (IST)
-          </div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight">Automation Settings</h1>
-        </div>
-        {isLead && (
-          <button
-            type="button"
-            disabled={ticking}
-            onClick={runTickNow}
-            className="inline-flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-medium text-accent-ink disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5" />
-            <span>{ticking ? "Running…" : "Execute Operational Tick"}</span>
-          </button>
-        )}
-      </div>
 
-      {/* Auto-Allocation & Working Calendar */}
+      <PageHeader
+        eyebrow="Supabase Cron & Edge Functions · Asia/Kolkata (IST)"
+        title="Automation Settings"
+        actions={
+          isLead && (
+            <Button variant="primary" disabled={ticking} onClick={runTickNow}>
+              <Play className="h-3.5 w-3.5" />
+              <span>{ticking ? "Running…" : "Execute Operational Tick"}</span>
+            </Button>
+          )
+        }
+      />
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section className="border border-rule bg-surface p-4 space-y-3">
-          <div className="border-b border-rule pb-2">
-            <div className="editorial-label">Allocation Engine</div>
-            <h2 className="text-[14px] font-semibold">Balanced Workload Rules</h2>
+        <SurfaceCard padding="md" className="space-y-4">
+          <div className="border-b border-rule pb-3">
+            <div className="text-[12px] font-medium text-muted">Desk Carry-Forward Rules</div>
+            <h2 className="text-[15px] font-semibold">Shared Workload Cadence</h2>
           </div>
           <label className="flex items-center justify-between text-[13px]">
-            <span>Enable Automatic Order Allocation</span>
+            <span>Enable Automated Order Processing Queue</span>
             <input
               type="checkbox"
               disabled={!isLead}
@@ -126,7 +126,7 @@ export function AutomationSettingsView({
               onChange={(e) => {
                 const next = { ...alloc, auto_allocate_enabled: e.target.checked };
                 setAlloc(next);
-                saveSection("allocation_config", next, "Auto-allocation toggled");
+                saveSection("allocation_config", next, "Queue setting updated");
               }}
             />
           </label>
@@ -144,7 +144,7 @@ export function AutomationSettingsView({
             />
           </label>
           <label className="flex items-center justify-between text-[13px]">
-            <span>Preserve Existing Incomplete Assignments</span>
+            <span>Preserve Existing Incomplete Updates</span>
             <input
               type="checkbox"
               disabled={!isLead}
@@ -152,33 +152,32 @@ export function AutomationSettingsView({
               onChange={(e) => {
                 const next = { ...alloc, preserve_incomplete_assignments: e.target.checked };
                 setAlloc(next);
-                saveSection("allocation_config", next, "Assignment preservation updated");
+                saveSection("allocation_config", next, "Preservation rule updated");
               }}
             />
           </label>
           <div className="flex items-center justify-between text-[13px]">
-            <span>Max Allocation Batch Size</span>
+            <span>Max Sync Batch Size</span>
             <input
               type="number"
               disabled={!isLead}
               value={alloc.max_batch_size}
-              onChange={(e) => {
-                const next = { ...alloc, max_batch_size: Number(e.target.value) };
-                setAlloc(next);
-              }}
+              onChange={(e) => setAlloc({ ...alloc, max_batch_size: Number(e.target.value) })}
               onBlur={() => saveSection("allocation_config", alloc, "Batch size updated")}
-              className="h-8 w-24 border border-rule-strong bg-canvas px-2 font-mono text-[12px]"
+              className="h-9 w-24 rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] tabular-nums"
             />
           </div>
-        </section>
+        </SurfaceCard>
 
-        <section className="border border-rule bg-surface p-4 space-y-3">
-          <div className="border-b border-rule pb-2">
-            <div className="editorial-label">Working Hours &amp; Holidays (IST)</div>
-            <h2 className="text-[14px] font-semibold">Operational Calendar</h2>
+        <SurfaceCard padding="md" className="space-y-4">
+          <div className="border-b border-rule pb-3">
+            <div className="text-[12px] font-medium text-muted">
+              Working Hours &amp; Holidays (IST)
+            </div>
+            <h2 className="text-[15px] font-semibold">Operational Calendar</h2>
           </div>
           <div>
-            <div className="editorial-label mb-1.5">Active Working Days</div>
+            <div className="mb-2 text-[12px] font-medium text-ink">Active Working Days</div>
             <div className="flex flex-wrap gap-1.5">
               {WEEKDAYS.map((w) => {
                 const active = calendar.working_days.includes(w.id);
@@ -188,10 +187,10 @@ export function AutomationSettingsView({
                     type="button"
                     disabled={!isLead}
                     onClick={() => toggleWorkingDay(w.id)}
-                    className={`h-8 border px-2.5 font-mono text-[11px] uppercase ${
+                    className={`h-8 rounded-[8px] border px-3 text-[12px] font-medium transition-colors ${
                       active
-                        ? "border-ink bg-ink text-surface"
-                        : "border-rule bg-canvas text-muted"
+                        ? "border-accent bg-accent text-accent-ink"
+                        : "border-rule bg-canvas text-muted hover:text-ink"
                     }`}
                   >
                     {w.label}
@@ -202,30 +201,34 @@ export function AutomationSettingsView({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="editorial-label block mb-1">Shift Start (IST)</label>
+              <label className="mb-1 block text-[12px] font-medium text-ink">
+                Shift Start (IST)
+              </label>
               <input
                 type="time"
                 disabled={!isLead}
                 value={calendar.start_ist}
                 onChange={(e) => setCalendar({ ...calendar, start_ist: e.target.value })}
                 onBlur={() => saveSection("working_calendar", calendar, "Shift start saved")}
-                className="h-8 w-full border border-rule-strong bg-canvas px-2 font-mono text-[12px]"
+                className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px]"
               />
             </div>
             <div>
-              <label className="editorial-label block mb-1">Shift End (IST)</label>
+              <label className="mb-1 block text-[12px] font-medium text-ink">Shift End (IST)</label>
               <input
                 type="time"
                 disabled={!isLead}
                 value={calendar.end_ist}
                 onChange={(e) => setCalendar({ ...calendar, end_ist: e.target.value })}
                 onBlur={() => saveSection("working_calendar", calendar, "Shift end saved")}
-                className="h-8 w-full border border-rule-strong bg-canvas px-2 font-mono text-[12px]"
+                className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px]"
               />
             </div>
           </div>
           <div>
-            <label className="editorial-label block mb-1">Holiday Dates (Comma-separated YYYY-MM-DD)</label>
+            <label className="mb-1 block text-[12px] font-medium text-ink">
+              Holiday Dates (YYYY-MM-DD, comma-separated)
+            </label>
             <input
               disabled={!isLead}
               value={calendar.holidays.join(", ")}
@@ -239,34 +242,34 @@ export function AutomationSettingsView({
                 })
               }
               onBlur={() => saveSection("working_calendar", calendar, "Holidays saved")}
-              className="h-8 w-full border border-rule-strong bg-canvas px-2 font-mono text-[12px]"
+              className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px]"
             />
           </div>
-        </section>
+        </SurfaceCard>
       </div>
 
-      {/* Scheduled Reports (Asia/Kolkata) */}
-      <section className="border border-rule bg-surface">
-        <div className="border-b border-rule bg-panel px-4 py-2.5">
-          <div className="editorial-label">Daily Automated WhatsApp Cadence (IST)</div>
-          <h2 className="text-[14px] font-semibold">Notification Schedules</h2>
-        </div>
+      {/* Scheduled Reports */}
+      <SurfaceCard padding="none" className="overflow-hidden">
+        <SectionHeader
+          title="Notification Schedules"
+          subtitle="Daily automated WhatsApp cadence (Asia/Kolkata)"
+        />
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase text-muted">
-                <th className="px-3 py-2">Schedule</th>
-                <th className="px-3 py-2">IST Time</th>
-                <th className="px-3 py-2">Audience</th>
-                <th className="px-3 py-2">Last Status</th>
-                <th className="px-3 py-2 text-right">Enabled</th>
+              <tr className="border-b border-rule bg-panel/60 text-[12px] font-medium text-muted">
+                <th className="px-4 py-2.5">Schedule</th>
+                <th className="px-4 py-2.5">IST Time</th>
+                <th className="px-4 py-2.5">Audience</th>
+                <th className="px-4 py-2.5">Last Status</th>
+                <th className="px-4 py-2.5 text-right">Enabled</th>
               </tr>
             </thead>
             <tbody>
               {schedules.map((s) => (
-                <tr key={s.id} className="hover:bg-panel/50">
-                  <td className="ledger-cell font-medium">{s.label}</td>
-                  <td className="ledger-cell font-mono text-[12px]">
+                <tr key={s.id} className="transition-colors hover:bg-panel/45">
+                  <td className="ledger-cell font-medium text-ink">{s.label}</td>
+                  <td className="ledger-cell">
                     <input
                       type="time"
                       disabled={!isLead}
@@ -278,13 +281,11 @@ export function AutomationSettingsView({
                         );
                         saveSection("schedule", { id: s.id, ist_time }, "Schedule time updated");
                       }}
-                      className="h-7 border border-rule-strong bg-canvas px-2 font-mono text-[12px]"
+                      className="h-8 rounded-[8px] border border-rule-strong bg-canvas px-2.5 text-[12.5px]"
                     />
                   </td>
-                  <td className="ledger-cell font-mono text-[11px] uppercase text-muted">
-                    {s.target_audience}
-                  </td>
-                  <td className="ledger-cell font-mono text-[11px]">
+                  <td className="ledger-cell capitalize text-muted">{s.target_audience}</td>
+                  <td className="ledger-cell capitalize text-muted">
                     {s.last_run_status || "Scheduled"}
                   </td>
                   <td className="ledger-cell text-right">
@@ -306,39 +307,33 @@ export function AutomationSettingsView({
             </tbody>
           </table>
         </div>
-      </section>
+      </SurfaceCard>
 
-      {/* Smart Escalation Rules */}
-      <section className="border border-rule bg-surface">
-        <div className="border-b border-rule bg-panel px-4 py-2.5">
-          <div className="editorial-label">Deterministic SLA Escalation Matrix</div>
-          <h2 className="text-[14px] font-semibold">Escalation Thresholds &amp; Cooldowns</h2>
-        </div>
+      {/* Escalations */}
+      <SurfaceCard padding="none" className="overflow-hidden">
+        <SectionHeader
+          title="Escalation Thresholds & Cooldowns"
+          subtitle="Deterministic SLA escalation rules"
+        />
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase text-muted">
-                <th className="px-3 py-2">Rule</th>
-                <th className="px-3 py-2">Notify Roles</th>
-                <th className="px-3 py-2">Threshold (hrs)</th>
-                <th className="px-3 py-2">Cooldown (hrs)</th>
-                <th className="px-3 py-2">Exclude On-Hold</th>
-                <th className="px-3 py-2 text-right">Enabled</th>
+              <tr className="border-b border-rule bg-panel/60 text-[12px] font-medium text-muted">
+                <th className="px-4 py-2.5">Rule</th>
+                <th className="px-4 py-2.5">Notify Roles</th>
+                <th className="px-4 py-2.5">Threshold</th>
+                <th className="px-4 py-2.5">Cooldown</th>
+                <th className="px-4 py-2.5">Exclude On-Hold</th>
+                <th className="px-4 py-2.5 text-right">Enabled</th>
               </tr>
             </thead>
             <tbody>
               {rules.map((r) => (
-                <tr key={r.id} className="hover:bg-panel/50">
-                  <td className="ledger-cell font-medium">{r.label}</td>
-                  <td className="ledger-cell font-mono text-[11px] text-muted">
-                    {r.notify_roles.join(", ")}
-                  </td>
-                  <td className="ledger-cell font-mono text-[12px] tabular-nums">
-                    {r.threshold_hours}h
-                  </td>
-                  <td className="ledger-cell font-mono text-[12px] tabular-nums">
-                    {r.cooldown_hours}h
-                  </td>
+                <tr key={r.id} className="transition-colors hover:bg-panel/45">
+                  <td className="ledger-cell font-medium text-ink">{r.label}</td>
+                  <td className="ledger-cell text-muted">{r.notify_roles.join(", ")}</td>
+                  <td className="ledger-cell tabular-nums">{r.threshold_hours}h</td>
+                  <td className="ledger-cell tabular-nums">{r.cooldown_hours}h</td>
                   <td className="ledger-cell">
                     <input
                       type="checkbox"
@@ -376,7 +371,7 @@ export function AutomationSettingsView({
             </tbody>
           </table>
         </div>
-      </section>
-    </div>
+      </SurfaceCard>
+    </PageTransition>
   );
 }

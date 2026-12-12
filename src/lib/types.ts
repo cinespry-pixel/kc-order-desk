@@ -502,6 +502,18 @@ export interface ContentComment {
   created_at: string;
 }
 
+export interface ChatAttachment {
+  name: string;
+  type: string;
+  data_url: string;
+}
+
+export interface ChatReplyRef {
+  id: string;
+  sender_name: string;
+  body: string;
+}
+
 export interface ChatMessage {
   id: string;
   channel_key: string;
@@ -513,4 +525,9 @@ export interface ChatMessage {
   body: string;
   reference_url: string | null;
   created_at: string;
+  edited_at?: string | null;
+  is_pinned?: boolean;
+  reply_to?: ChatReplyRef | null;
+  reactions?: Record<string, string[]>;
+  attachment?: ChatAttachment | null;
 }

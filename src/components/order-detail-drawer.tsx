@@ -9,6 +9,7 @@ import {
   MessageSquarePlus,
   Package,
   Truck,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -18,6 +19,7 @@ import {
   PriorityTag,
 } from "@/components/status-badge";
 import { useToast } from "@/components/toast-provider";
+import { Button } from "@/components/ui/primitives";
 import { formatIstDateTime, formatPendingDuration } from "@/lib/timezone";
 import type {
   HoldReasonCode,
@@ -114,8 +116,7 @@ export function OrderDetailDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, orderId]);
 
-  const canMutate =
-    order && (userRole === "team_lead" || userRole === "staff");
+  const canMutate = order && (userRole === "team_lead" || userRole === "staff");
 
   async function handleSaveStatus(e: React.FormEvent) {
     e.preventDefault();
@@ -210,92 +211,91 @@ export function OrderDetailDrawer({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay
-          className="fixed inset-0 z-50 backdrop-blur-[2px] transition-opacity"
-          style={{ backgroundColor: "rgba(16, 16, 15, 0.45)" }}
-        />
-        <Dialog.Content className="fixed bottom-0 right-0 top-0 z-50 flex w-full max-w-2xl flex-col border-l border-rule-strong bg-surface text-ink animate-kc-drawer-in">
-          <div className="flex items-center justify-between border-b border-rule px-4 py-3">
+        <Dialog.Overlay className="fixed inset-0 z-50 kc-scrim" />
+        <Dialog.Content className="fixed bottom-0 right-0 top-0 z-50 flex w-full max-w-2xl flex-col rounded-l-[20px] border-l border-rule bg-surface text-ink shadow-modal animate-kc-drawer-in">
+          <div className="flex items-center justify-between border-b border-rule px-5 py-4">
             <div>
-              <Dialog.Title className="font-mono text-[15px] font-semibold">
-                {order ? `${order.shopify_order_number} · ${order.customer_name}` : "Order Ledger"}
+              <Dialog.Title className="text-[16px] font-semibold tracking-[-0.01em]">
+                {order
+                  ? `${order.shopify_order_number} · ${order.customer_name}`
+                  : "Order Details"}
               </Dialog.Title>
-              <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
+              <p className="mt-0.5 text-[12px] text-muted tabular-nums">
                 {order
                   ? `Created ${formatIstDateTime(order.shopify_created_at)} · Pending ${formatPendingDuration(order.shopify_created_at)}`
-                  : "Loading…"}
+                  : "Loading order…"}
               </p>
             </div>
             <Dialog.Close
-              className="inline-flex h-8 w-8 items-center justify-center border border-rule text-muted hover:bg-panel hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-muted transition-colors hover:bg-panel hover:text-ink"
               aria-label="Close order drawer"
             >
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          <div className="flex-1 space-y-5 overflow-y-auto p-5">
             {loading || !order ? (
-              <div className="py-12 text-center font-mono text-[12px] text-muted">
-                Loading order record…
+              <div className="py-12 text-center text-[13px] text-muted">
+                Loading order details…
               </div>
             ) : (
               <>
-                {/* Separated Status Matrix */}
-                <div className="grid grid-cols-2 gap-3 border border-rule bg-panel p-3 sm:grid-cols-4">
+                {/* Status Matrix */}
+                <div className="grid grid-cols-2 gap-3 rounded-[14px] bg-panel p-4 sm:grid-cols-4">
                   <div>
-                    <div className="editorial-label mb-1">Internal Desk</div>
+                    <div className="mb-1.5 text-[11px] font-medium text-muted">Desk Stage</div>
                     <InternalStatusBadge status={order.internal_status} />
                   </div>
                   <div>
-                    <div className="editorial-label mb-1">Shopify Payment</div>
+                    <div className="mb-1.5 text-[11px] font-medium text-muted">Shopify Pay</div>
                     <PaymentStatusBadge status={order.shopify_payment_status} />
                   </div>
                   <div>
-                    <div className="editorial-label mb-1">Shopify Fulfill</div>
+                    <div className="mb-1.5 text-[11px] font-medium text-muted">Shopify Fulfill</div>
                     <FulfillmentStatusBadge status={order.shopify_fulfillment_status} />
                   </div>
                   <div>
-                    <div className="editorial-label mb-1">Priority / Value</div>
+                    <div className="mb-1.5 text-[11px] font-medium text-muted">Priority / Value</div>
                     <div className="flex items-center gap-2">
                       <PriorityTag priority={order.priority} />
-                      <span className="font-mono text-[12px] font-semibold tabular-nums">
+                      <span className="text-[13px] font-semibold tabular-nums">
                         {order.currency} {order.total_amount.toLocaleString("en-IN")}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                {/* Line Items with Image Previews */}
+                {/* Line Items */}
                 <div>
-                  <div className="editorial-label mb-2">
-                    Order Line Items ({order.items.length})
+                  <div className="mb-2 text-[12px] font-semibold text-ink">
+                    Line Items ({order.items.length})
                   </div>
-                  <div className="divide-y divide-rule border border-rule">
+                  <div className="divide-y divide-rule overflow-hidden rounded-[12px] border border-rule">
                     {order.items.map((item) => (
-                      <div key={item.id} className="flex items-center gap-3 p-2.5">
+                      <div key={item.id} className="flex items-center gap-3 p-3">
                         {item.image_url ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={item.image_url}
                             alt={item.product_title}
-                            className="h-11 w-11 shrink-0 border border-rule object-cover"
+                            className="h-12 w-12 shrink-0 rounded-[10px] border border-rule object-cover"
                           />
                         ) : (
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center border border-rule bg-panel text-muted">
-                            <Package className="h-4 w-4" />
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-panel text-muted">
+                            <Package className="h-5 w-5" />
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <div className="text-[13px] font-medium text-ink truncate">
+                          <div className="truncate text-[13px] font-medium text-ink">
                             {item.product_title}
                           </div>
-                          <div className="font-mono text-[11px] text-muted">
+                          <div className="text-[12px] text-muted">
                             {item.variant_title || "Standard"} · SKU {item.sku || "N/A"}
                           </div>
                         </div>
-                        <div className="text-right font-mono text-[12px] tabular-nums shrink-0">
-                          <div>
+                        <div className="shrink-0 text-right text-[12px] tabular-nums">
+                          <div className="font-medium text-ink">
                             Qty {item.quantity} ({item.fulfilled_quantity} fulf.)
                           </div>
                           <div className="text-muted">
@@ -308,20 +308,20 @@ export function OrderDetailDrawer({
                 </div>
 
                 {/* Customer & Shipping */}
-                <div className="grid grid-cols-1 gap-3 border border-rule p-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 rounded-[12px] border border-rule p-4 sm:grid-cols-2">
                   <div>
-                    <div className="editorial-label mb-1">Customer Contact</div>
-                    <div className="text-[13px] font-medium">{order.customer_name}</div>
-                    <div className="font-mono text-[11px] text-muted">
+                    <div className="mb-1 text-[11px] font-semibold text-muted">Customer Contact</div>
+                    <div className="text-[13px] font-semibold text-ink">{order.customer_name}</div>
+                    <div className="mt-0.5 text-[12px] text-muted tabular-nums">
                       {order.customer_phone || "No phone"}
                     </div>
-                    <div className="font-mono text-[11px] text-muted">
-                      {order.customer_email || "No email"}
-                    </div>
+                    <div className="text-[12px] text-muted">{order.customer_email || "No email"}</div>
                   </div>
                   <div>
-                    <div className="editorial-label mb-1">Shipping &amp; Tracking</div>
-                    <div className="text-[12px] text-ink">
+                    <div className="mb-1 text-[11px] font-semibold text-muted">
+                      Shipping &amp; Tracking
+                    </div>
+                    <div className="text-[12.5px] text-ink">
                       {[
                         order.shipping_address.address1,
                         order.shipping_address.city,
@@ -331,16 +331,18 @@ export function OrderDetailDrawer({
                         .filter(Boolean)
                         .join(", ") || "Address pending"}
                     </div>
-                    <div className="mt-1 font-mono text-[11px] text-muted">
+                    <div className="mt-1 text-[12px] text-muted">
                       {order.shipping_method || "Standard Shipping"}
-                      {order.tracking_number ? ` · ${order.tracking_company}: ${order.tracking_number}` : ""}
+                      {order.tracking_number
+                        ? ` · ${order.tracking_company}: ${order.tracking_number}`
+                        : ""}
                     </div>
                     {order.tracking_url && (
                       <a
                         href={order.tracking_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
+                        className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline"
                       >
                         Track Shipment <ExternalLink className="h-3 w-3" />
                       </a>
@@ -348,16 +350,19 @@ export function OrderDetailDrawer({
                   </div>
                 </div>
 
-                {/* Shared Processing Desk & Workflow Controls */}
+                {/* Shared Order Desk Workflow */}
                 {canMutate ? (
                   <form
                     onSubmit={handleSaveStatus}
-                    className="space-y-3 border border-rule-strong bg-panel p-3.5"
+                    className="space-y-3.5 rounded-[14px] border border-rule bg-panel/60 p-4"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-2">
-                      <span className="editorial-label">Shared Order Desk Workflow</span>
-                      <span className="border border-rule bg-surface px-2 py-0.5 font-mono text-[10px] text-muted">
-                        Responsible: Sasi · Nithiya · Kumutha
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-ink">
+                        Shared Order Desk Workflow
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-surface px-2.5 py-1 text-[11px] font-medium text-muted">
+                        <Users className="h-3 w-3 text-accent" />
+                        Sasi · Nithiya · Kumutha
                       </span>
                     </div>
 
@@ -367,10 +372,10 @@ export function OrderDetailDrawer({
                           key={st.value}
                           type="button"
                           onClick={() => setNextStatus(st.value)}
-                          className={`border px-2.5 py-1 font-mono text-[11px] transition-all duration-150 ${
+                          className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-all duration-150 ${
                             nextStatus === st.value
-                              ? "border-accent bg-accent text-accent-ink font-semibold"
-                              : "border-rule-strong bg-surface text-ink hover:border-accent"
+                              ? "bg-accent text-accent-ink shadow-sm"
+                              : "bg-surface text-ink border border-rule hover:border-accent/40"
                           }`}
                         >
                           {st.label}
@@ -378,50 +383,35 @@ export function OrderDetailDrawer({
                       ))}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {userRole === "team_lead" && (
                       <div>
-                        <label className="editorial-label block mb-1">Stage</label>
+                        <label className="mb-1 block text-[12px] font-medium text-muted">
+                          Priority
+                        </label>
                         <select
-                          value={nextStatus}
-                          onChange={(e) => setNextStatus(e.target.value as InternalOrderStatus)}
-                          className="h-9 w-full border border-rule-strong bg-surface px-2.5 text-[13px]"
+                          value={priority}
+                          onChange={(e) => setPriority(e.target.value as OrderPriority)}
+                          className="h-9 w-full rounded-[10px] border border-rule-strong bg-surface px-3 text-[13px] outline-none focus:border-accent sm:w-48"
                         >
-                          {WORKFLOW_STEPS.map((st) => (
-                            <option key={st.value} value={st.value}>
-                              {st.label}
-                            </option>
-                          ))}
+                          <option value="low">Low</option>
+                          <option value="normal">Normal</option>
+                          <option value="high">High</option>
+                          <option value="urgent">Urgent</option>
                         </select>
                       </div>
-
-                      {userRole === "team_lead" && (
-                        <div>
-                          <label className="editorial-label block mb-1">Priority</label>
-                          <select
-                            value={priority}
-                            onChange={(e) => setPriority(e.target.value as OrderPriority)}
-                            className="h-9 w-full border border-rule-strong bg-surface px-2.5 text-[13px]"
-                          >
-                            <option value="low">Low</option>
-                            <option value="normal">Normal</option>
-                            <option value="high">High</option>
-                            <option value="urgent">Urgent</option>
-                          </select>
-                        </div>
-                      )}
-                    </div>
+                    )}
 
                     {nextStatus === "on_hold" && (
-                      <div className="space-y-2 border border-crimson/40 bg-crimson-soft p-2.5">
+                      <div className="space-y-2.5 rounded-[12px] border border-crimson/25 bg-crimson-soft p-3">
                         <div>
-                          <label className="editorial-label block mb-1 text-crimson">
+                          <label className="mb-1 block text-[12px] font-semibold text-crimson">
                             Mandatory Hold Reason *
                           </label>
                           <select
                             required
                             value={holdReason}
                             onChange={(e) => setHoldReason(e.target.value as HoldReasonCode)}
-                            className="h-8 w-full border border-crimson/50 bg-surface px-2 text-[12px]"
+                            className="h-9 w-full rounded-[10px] border border-crimson/35 bg-surface px-3 text-[12.5px]"
                           >
                             <option value="">Select hold reason…</option>
                             {pendingReasons.map((r) => (
@@ -432,14 +422,14 @@ export function OrderDetailDrawer({
                           </select>
                         </div>
                         <div>
-                          <label className="editorial-label block mb-1">
+                          <label className="mb-1 block text-[12px] font-medium text-ink">
                             Hold Details {holdReason === "other_reason" ? "(Required)" : "(Optional)"}
                           </label>
                           <input
                             value={holdNotes}
                             onChange={(e) => setHoldNotes(e.target.value)}
-                            placeholder="Explain stock/customer/courier detail…"
-                            className="h-8 w-full border border-rule-strong bg-surface px-2 text-[12px]"
+                            placeholder="Explain stock, customer, or courier detail…"
+                            className="h-9 w-full rounded-[10px] border border-rule-strong bg-surface px-3 text-[12.5px]"
                           />
                         </div>
                       </div>
@@ -450,40 +440,37 @@ export function OrderDetailDrawer({
                         value={statusNote}
                         onChange={(e) => setStatusNote(e.target.value)}
                         placeholder="Optional status transition note…"
-                        className="h-8 flex-1 border border-rule-strong bg-surface px-2.5 text-[12px]"
+                        className="h-9 flex-1 rounded-[10px] border border-rule-strong bg-surface px-3 text-[12.5px] outline-none focus:border-accent"
                       />
-                      <button
-                        type="submit"
-                        disabled={savingStatus}
-                        className="h-8 bg-accent px-4 text-[12px] font-medium text-accent-ink hover:opacity-95 disabled:opacity-50"
-                      >
+                      <Button type="submit" variant="primary" disabled={savingStatus}>
                         {savingStatus ? "Saving…" : "Update Status"}
-                      </button>
+                      </Button>
                     </div>
                   </form>
                 ) : (
-                  <div className="border border-rule bg-panel px-3 py-2 text-[12px] text-muted">
+                  <div className="rounded-[12px] bg-panel px-4 py-3 text-[12.5px] text-muted">
                     Read-only view ({userRole.replace("_", " ")}). Operational edits disabled.
                   </div>
                 )}
 
-                {/* Explicit Shopify Fulfillment Gate (Team Lead only, never auto on complete) */}
+                {/* Shopify Dispatch Gate */}
                 {userRole === "team_lead" &&
                   order.shopify_fulfillment_status !== "fulfilled" &&
                   !order.is_cancelled && (
-                    <div className="border border-rule-strong bg-surface p-3.5">
+                    <div className="rounded-[14px] border border-rule p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div className="editorial-label">Shopify Dispatch Gate</div>
+                          <div className="text-[13px] font-semibold text-ink">
+                            Shopify Dispatch Confirmation
+                          </div>
                           <p className="mt-0.5 text-[12px] text-muted">
-                            Internal completion never auto-fulfills Shopify. Confirm physical dispatch
-                            to push tracking to Shopify.
+                            Internal completion never auto-fulfills Shopify. Confirm parcel dispatch to push tracking.
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={() => setFulfillOpen((v) => !v)}
-                          className="inline-flex h-8 items-center gap-1.5 border border-emerald bg-emerald-soft px-3 text-[12px] font-medium text-emerald"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-emerald-soft px-3 text-[12px] font-semibold text-emerald"
                         >
                           <Truck className="h-3.5 w-3.5" />
                           <span>Confirm Dispatch &amp; Fulfill</span>
@@ -491,28 +478,31 @@ export function OrderDetailDrawer({
                       </div>
 
                       {fulfillOpen && (
-                        <form onSubmit={handleExplicitFulfillment} className="mt-3 space-y-2.5 border-t border-rule pt-3">
+                        <form
+                          onSubmit={handleExplicitFulfillment}
+                          className="mt-3 space-y-3 border-t border-rule pt-3"
+                        >
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <input
                               required
                               value={trackingCompany}
                               onChange={(e) => setTrackingCompany(e.target.value)}
                               placeholder="Courier (e.g. BlueDart)"
-                              className="h-8 border border-rule-strong bg-canvas px-2.5 text-[12px]"
+                              className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-3 text-[12.5px]"
                             />
                             <input
                               required
                               value={trackingNumber}
                               onChange={(e) => setTrackingNumber(e.target.value)}
                               placeholder="AWB / Tracking Number"
-                              className="h-8 border border-rule-strong bg-canvas px-2.5 font-mono text-[12px]"
+                              className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-3 text-[12.5px]"
                             />
                           </div>
                           <input
                             value={trackingUrl}
                             onChange={(e) => setTrackingUrl(e.target.value)}
                             placeholder="Tracking URL (optional)"
-                            className="h-8 w-full border border-rule-strong bg-canvas px-2.5 text-[12px]"
+                            className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[12.5px]"
                           />
                           <label className="flex items-center gap-2 text-[12px]">
                             <input
@@ -521,14 +511,14 @@ export function OrderDetailDrawer({
                               onChange={(e) => setDispatchConfirmed(e.target.checked)}
                             />
                             <span>
-                              I confirm physical parcel handover to courier for{" "}
+                              Confirm physical parcel handover to courier for{" "}
                               <strong>{order.shopify_order_number}</strong>
                             </span>
                           </label>
                           <button
                             type="submit"
                             disabled={fulfilling || !dispatchConfirmed}
-                            className="inline-flex h-8 items-center gap-1.5 bg-emerald px-3 text-[12px] font-medium text-white disabled:opacity-50"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-emerald px-4 text-[12px] font-medium text-white disabled:opacity-50"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             <span>{fulfilling ? "Fulfilling…" : "Execute Shopify Fulfillment"}</span>
@@ -540,63 +530,66 @@ export function OrderDetailDrawer({
 
                 {/* Internal Notes */}
                 <div>
-                  <div className="editorial-label mb-2">Internal Notes ({notes.length})</div>
+                  <div className="mb-2 text-[12px] font-semibold text-ink">
+                    Internal Notes ({notes.length})
+                  </div>
                   {canMutate && (
                     <form onSubmit={handleAddNote} className="mb-3 flex gap-2">
                       <input
                         value={noteInput}
                         onChange={(e) => setNoteInput(e.target.value)}
                         placeholder="Add internal operational note…"
-                        className="h-8 flex-1 border border-rule-strong bg-canvas px-2.5 text-[12px]"
+                        className="h-9 flex-1 rounded-[10px] border border-rule-strong bg-canvas px-3 text-[12.5px] outline-none focus:border-accent"
                       />
-                      <button
+                      <Button
                         type="submit"
+                        size="sm"
+                        variant="secondary"
                         disabled={savingNote || !noteInput.trim()}
-                        className="inline-flex h-8 items-center gap-1 border border-rule-strong bg-panel px-3 text-[12px] font-medium hover:bg-panel-hover disabled:opacity-50"
                       >
                         <MessageSquarePlus className="h-3.5 w-3.5" />
-                        <span>Post</span>
-                      </button>
+                        Post
+                      </Button>
                     </form>
                   )}
                   <div className="space-y-2">
                     {notes.map((n) => (
-                      <div key={n.id} className="border border-rule bg-canvas p-2.5">
+                      <div key={n.id} className="rounded-[12px] bg-panel/60 p-3">
                         <div className="flex items-center justify-between text-[11px] text-muted">
                           <span className="font-semibold text-ink">{n.author_name || "Staff"}</span>
-                          <span className="font-mono">{formatIstDateTime(n.created_at)}</span>
+                          <span className="tabular-nums">{formatIstDateTime(n.created_at)}</span>
                         </div>
-                        <p className="mt-1 text-[12px] text-ink">{n.body}</p>
+                        <p className="mt-1 text-[12.5px] text-ink">{n.body}</p>
                       </div>
                     ))}
                     {notes.length === 0 && (
-                      <p className="text-[12px] text-muted">No internal notes recorded yet.</p>
+                      <p className="text-[12.5px] text-muted">No internal notes recorded yet.</p>
                     )}
                   </div>
                 </div>
 
-                {/* Order Activity Timeline */}
+                {/* Activity Timeline */}
                 <div>
-                  <div className="editorial-label mb-2">
-                    Status Transition Timeline ({history.length})
+                  <div className="mb-2 text-[12px] font-semibold text-ink">
+                    Status Timeline ({history.length})
                   </div>
-                  <div className="divide-y divide-rule border border-rule">
+                  <div className="divide-y divide-rule overflow-hidden rounded-[12px] border border-rule">
                     {history.map((h) => (
-                      <div key={h.id} className="flex items-start justify-between gap-3 p-2.5 text-[12px]">
+                      <div key={h.id} className="flex items-start justify-between gap-3 p-3 text-[12.5px]">
                         <div>
-                          <div className="font-medium text-ink">
+                          <div className="font-medium capitalize text-ink">
                             {(h.previous_status || "new").replace(/_/g, " ")} →{" "}
-                            <span className="text-accent">
+                            <span className="text-accent font-semibold">
                               {h.new_status.replace(/_/g, " ")}
                             </span>
                           </div>
-                          <div className="text-[11px] text-muted">
+                          <div className="mt-0.5 text-[11.5px] text-muted">
                             By {h.changed_by_name || "System"}
                             {h.hold_reason_code ? ` · Hold: ${h.hold_reason_code}` : ""}
                             {h.notes ? ` · ${h.notes}` : ""}
                           </div>
                         </div>
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-subtle shrink-0">
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-subtle">
                           <Clock className="h-3 w-3" />
                           {formatIstDateTime(h.changed_at)}
                         </span>

@@ -1,19 +1,16 @@
 import type { Metadata } from "next";
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource-variable/inter/wght.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
-import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
+import { MotionRoot } from "@/components/ui/motion-root";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ToastProvider } from "@/components/toast-provider";
 
 export const metadata: Metadata = {
   title: "KC Order Desk — K. Chinnadurai & Co.",
   description:
-    "Internal ecommerce operations ledger, staff allocation, Shopify sync, and WhatsApp reporting platform for K. Chinnadurai & Co.",
+    "Modern ecommerce operations, creative studio, team chat, Shopify sync, and WhatsApp reporting platform for K. Chinnadurai & Co.",
 };
 
 const themeInitScript = `
@@ -37,9 +34,11 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-screen bg-canvas font-sans text-ink antialiased">
-        <ThemeProvider>
-          <ToastProvider>{children}</ToastProvider>
-        </ThemeProvider>
+        <MotionRoot>
+          <ThemeProvider>
+            <ToastProvider>{children}</ToastProvider>
+          </ThemeProvider>
+        </MotionRoot>
       </body>
     </html>
   );

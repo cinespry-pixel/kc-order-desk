@@ -113,6 +113,7 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.fill('input[name="password"]', "KcDesk!2026");
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL("/");
+    await expect(page.getByText("Fulfillment & Dispatch Overview")).toBeVisible();
 
     // Command palette shortcut
     await page.keyboard.press("Control+k");

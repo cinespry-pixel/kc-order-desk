@@ -3,51 +3,67 @@
 @tailwind utilities;
 
 :root {
-  --font-sans: "IBM Plex Sans";
+  --font-sans: "Inter Variable", "Inter";
   --font-mono: "IBM Plex Mono";
-  --bg-canvas: #f6f5f0;
+  --bg-canvas: #f7f7f5;
   --bg-surface: #ffffff;
-  --bg-panel: #efece4;
-  --bg-panel-hover: #e6e2d8;
-  --text-ink: #141413;
-  --text-muted: #57554e;
-  --text-subtle: #76736b;
-  --border-rule: #ddd9ce;
-  --border-strong: #b8b3a6;
-  --accent-primary: #f80088;
+  --bg-panel: #f1f1ee;
+  --bg-panel-hover: #e7e7e2;
+  --bg-elevated: #ffffff;
+  --text-ink: #111214;
+  --text-muted: #5a5d65;
+  --text-subtle: #828690;
+  --border-rule: #e6e6e1;
+  --border-strong: #d2d3cd;
+  --accent-primary: #cf1872;
+  --accent-hover: #b51362;
   --accent-ink: #ffffff;
-  --accent-soft: #ffe5f3;
-  --status-emerald: #196b4e;
-  --status-emerald-soft: #e3f2ec;
-  --status-amber: #9c620a;
-  --status-amber-soft: #f9efe0;
-  --status-crimson: #a82424;
-  --status-crimson-soft: #fbe6e6;
-  --status-steel: #244f7a;
-  --status-steel-soft: #e6eef6;
+  --accent-soft: #fcebf3;
+  --status-emerald: #147a52;
+  --status-emerald-soft: #e7f6ef;
+  --status-amber: #b4690e;
+  --status-amber-soft: #fef4e6;
+  --status-crimson: #c62839;
+  --status-crimson-soft: #fdeced;
+  --status-steel: #1d5fa8;
+  --status-steel-soft: #eaf2fc;
+  --scrim-overlay: rgba(17, 18, 20, 0.36);
+  --loader-scrim: rgba(247, 247, 245, 0.96);
+  --shadow-card: 0 1px 2px rgba(17, 18, 20, 0.04), 0 4px 12px rgba(17, 18, 20, 0.03);
+  --shadow-elevated: 0 4px 16px rgba(17, 18, 20, 0.07), 0 1px 3px rgba(17, 18, 20, 0.04);
+  --shadow-modal: 0 16px 40px rgba(17, 18, 20, 0.14), 0 4px 12px rgba(17, 18, 20, 0.06);
+  color-scheme: light;
 }
 
 .dark {
-  --bg-canvas: #10100f;
-  --bg-surface: #171715;
-  --bg-panel: #20201d;
-  --bg-panel-hover: #292925;
-  --text-ink: #eceae2;
-  --text-muted: #a4a096;
-  --text-subtle: #848076;
-  --border-rule: #2d2c28;
-  --border-strong: #46443e;
-  --accent-primary: #f80088;
+  --bg-canvas: #0d0e11;
+  --bg-surface: #15171c;
+  --bg-panel: #1d2027;
+  --bg-panel-hover: #262a33;
+  --bg-elevated: #1b1e24;
+  --text-ink: #f3f4f6;
+  --text-muted: #9ca3af;
+  --text-subtle: #6b7280;
+  --border-rule: #252831;
+  --border-strong: #343844;
+  --accent-primary: #e43d8f;
+  --accent-hover: #cf287b;
   --accent-ink: #ffffff;
-  --accent-soft: #360620;
-  --status-emerald: #44b38a;
-  --status-emerald-soft: #132c22;
-  --status-amber: #dda036;
-  --status-amber-soft: #2e2311;
-  --status-crimson: #e15b5b;
-  --status-crimson-soft: #331616;
-  --status-steel: #689cd2;
-  --status-steel-soft: #152434;
+  --accent-soft: #2e1523;
+  --status-emerald: #34d399;
+  --status-emerald-soft: #102a20;
+  --status-amber: #f59e0b;
+  --status-amber-soft: #2c2110;
+  --status-crimson: #f87171;
+  --status-crimson-soft: #2e1418;
+  --status-steel: #60a5fa;
+  --status-steel-soft: #14243a;
+  --scrim-overlay: rgba(5, 6, 8, 0.62);
+  --loader-scrim: rgba(13, 14, 17, 0.96);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.2);
+  --shadow-elevated: 0 6px 20px rgba(0, 0, 0, 0.36);
+  --shadow-modal: 0 20px 50px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
 }
 
 * {
@@ -59,7 +75,29 @@ body {
   background-color: var(--bg-canvas);
   color: var(--text-ink);
   overflow-x: hidden;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-subtle);
 }
 
 .tabular-nums {
@@ -68,11 +106,25 @@ body {
 
 @layer utilities {
   .editorial-label {
-    @apply font-mono text-[10px] uppercase tracking-[0.12em] text-muted;
+    @apply text-[12px] font-medium tracking-[0.01em] text-muted;
   }
   .ledger-cell {
-    @apply border-b border-rule px-3 py-2.5 text-[13px] align-middle;
+    @apply border-b border-rule px-4 py-3 text-[13px] align-middle;
   }
+  .kc-card {
+    @apply rounded-[14px] border border-rule bg-surface shadow-card;
+  }
+  .kc-input {
+    @apply rounded-[10px] border border-rule-strong bg-surface text-[13px] text-ink outline-none transition-colors duration-150 focus:border-accent focus:ring-2 focus:ring-accent/15;
+  }
+}
+
+.kc-loader-backdrop {
+  background-color: var(--loader-scrim);
+}
+
+.kc-scrim {
+  background-color: var(--scrim-overlay);
 }
 
 @keyframes kc-progress-sweep {
@@ -91,45 +143,10 @@ body {
   0%,
   100% {
     transform: scale(1);
-    border-color: var(--text-ink);
   }
   50% {
     transform: scale(1.04);
-    border-color: var(--accent-primary);
   }
-}
-
-@keyframes kc-ring-expand {
-  0% {
-    transform: scale(1);
-    opacity: 0.75;
-  }
-  100% {
-    transform: scale(1.36);
-    opacity: 0;
-  }
-}
-
-.kc-loader-backdrop {
-  background-color: rgba(246, 245, 240, 0.72);
-  backdrop-filter: blur(20px) saturate(135%);
-  -webkit-backdrop-filter: blur(20px) saturate(135%);
-}
-
-.dark .kc-loader-backdrop {
-  background-color: rgba(16, 16, 15, 0.76);
-}
-
-.animate-kc-sweep {
-  animation: kc-progress-sweep 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-.animate-kc-seal {
-  animation: kc-seal-pulse 1.5s ease-in-out infinite;
-}
-
-.animate-kc-ring {
-  animation: kc-ring-expand 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
 }
 
 @keyframes kc-fade-up {
@@ -157,12 +174,20 @@ body {
 @keyframes kc-pop-in {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(4px);
+    scale: 0.97;
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    scale: 1;
   }
+}
+
+.animate-kc-sweep {
+  animation: kc-progress-sweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-kc-seal {
+  animation: kc-seal-pulse 1.6s ease-in-out infinite;
 }
 
 .animate-kc-fade-up {
@@ -170,9 +195,20 @@ body {
 }
 
 .animate-kc-drawer-in {
-  animation: kc-drawer-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: kc-drawer-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-kc-pop-in {
   animation: kc-pop-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

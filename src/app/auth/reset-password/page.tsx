@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { Button } from "@/components/ui/primitives";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export default function ResetPasswordPage() {
@@ -36,55 +38,59 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col">
-      <header className="border-b border-rule bg-surface px-6 py-3">
+    <div className="flex min-h-screen flex-col bg-canvas text-ink">
+      <header className="border-b border-rule bg-surface px-6 py-3.5">
         <BrandMark />
       </header>
-      <main className="mx-auto my-auto w-full max-w-md px-4">
-        <div className="border border-rule-strong bg-surface p-6">
-          <div className="editorial-label">Account Security</div>
-          <h1 className="mt-1 text-lg font-semibold">Set New Password</h1>
+      <main className="mx-auto my-auto w-full max-w-md px-4 py-8">
+        <div className="rounded-[20px] border border-rule bg-surface p-6 shadow-modal animate-kc-pop-in">
+          <p className="text-[12px] font-medium text-accent">Account Security</p>
+          <h1 className="mt-1 text-[19px] font-semibold tracking-[-0.015em]">Set New Password</h1>
+
           {error && (
-            <div className="mt-3 border border-crimson/40 bg-crimson-soft px-3 py-2 text-[12px] text-crimson">
+            <div className="mt-3 rounded-[10px] border border-crimson/25 bg-crimson-soft px-3.5 py-2.5 text-[12px] text-crimson">
               {error}
             </div>
           )}
           {status && (
-            <div className="mt-3 border border-emerald/40 bg-emerald-soft px-3 py-2 text-[12px] text-emerald">
-              {status}
+            <div className="mt-3 flex items-center gap-2 rounded-[10px] border border-emerald/25 bg-emerald-soft px-3.5 py-2.5 text-[12px] text-emerald">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{status}</span>
             </div>
           )}
-          <form onSubmit={handleUpdate} className="mt-4 space-y-3">
+
+          <form onSubmit={handleUpdate} className="mt-5 space-y-4">
             <div>
-              <label className="editorial-label block mb-1">New Password</label>
+              <label className="mb-1.5 block text-[12px] font-medium text-ink">New Password</label>
               <input
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="h-9 w-full border border-rule-strong bg-canvas px-3 text-[13px] outline-none focus:border-accent"
+                className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] outline-none focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/15"
               />
             </div>
             <div>
-              <label className="editorial-label block mb-1">Confirm Password</label>
+              <label className="mb-1.5 block text-[12px] font-medium text-ink">Confirm Password</label>
               <input
                 type="password"
                 required
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
-                className="h-9 w-full border border-rule-strong bg-canvas px-3 text-[13px] outline-none focus:border-accent"
+                className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] outline-none focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/15"
               />
             </div>
             <div className="flex items-center justify-between pt-2">
-              <Link href="/login" className="text-[12px] text-muted underline">
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted hover:text-ink"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
                 Return to login
               </Link>
-              <button
-                type="submit"
-                className="h-9 bg-accent px-4 text-[13px] font-medium text-accent-ink"
-              >
+              <Button type="submit" variant="primary">
                 Update Password
-              </button>
+              </Button>
             </div>
           </form>
         </div>

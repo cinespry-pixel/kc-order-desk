@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
-import { getCurrentSession } from "@/lib/data-repository";
+import { getCurrentSession, getShellNavCounts } from "@/lib/data-repository";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +14,14 @@ export default async function DeskLayout({
     redirect("/login");
   }
 
+  const navCounts = await getShellNavCounts(session);
+
   return (
-    <AppShell user={session.user} isDevFixture={session.isDevFixture}>
+    <AppShell
+      user={session.user}
+      isDevFixture={session.isDevFixture}
+      navCounts={navCounts}
+    >
       {children}
     </AppShell>
   );

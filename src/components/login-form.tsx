@@ -2,10 +2,12 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, KeyRound, Lock, Mail } from "lucide-react";
+import { ArrowRight, KeyRound, Lock, Mail, ShieldCheck, Store, MessageSquare, Clock } from "lucide-react";
+import { motion } from "motion/react";
 import { BrandMark } from "@/components/brand-mark";
 import { KcLoaderScreen } from "@/components/kc-loader";
 import { useToast } from "@/components/toast-provider";
+import { Button } from "@/components/ui/primitives";
 
 const DEV_ACCOUNTS = [
   { label: "Team Lead", email: "lead@kchinnadurai.in", name: "Deepak" },
@@ -70,63 +72,75 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
   }
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col justify-between">
-      {loading && <KcLoaderScreen label="Authenticating Session…" overlay />}
-      <header className="border-b border-rule bg-surface px-4 py-3 sm:px-8 flex items-center justify-between">
+    <div className="flex min-h-screen flex-col justify-between bg-canvas text-ink">
+      {loading && <KcLoaderScreen label="Authenticating session…" overlay />}
+
+      <header className="flex items-center justify-between border-b border-rule bg-surface px-5 py-3.5 sm:px-8">
         <BrandMark />
-        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
+        <span className="text-[12px] font-medium text-muted">
           Internal Operations · IST (UTC+05:30)
         </span>
       </header>
 
       <main className="mx-auto flex w-full max-w-4xl flex-1 items-center px-4 py-8 sm:px-6">
-        <div className="grid w-full grid-cols-1 border border-rule-strong bg-surface md:grid-cols-12">
-          {/* Editorial Left Column */}
-          <div className="border-b border-rule bg-panel p-6 md:col-span-5 md:border-b-0 md:border-r flex flex-col justify-between">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          className="grid w-full grid-cols-1 overflow-hidden rounded-[20px] border border-rule bg-surface shadow-modal md:grid-cols-12"
+        >
+          {/* Welcome Column */}
+          <div className="flex flex-col justify-between border-b border-rule bg-panel/70 p-6 sm:p-8 md:col-span-5 md:border-b-0 md:border-r">
             <div>
-              <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-accent">
-                Restricted Access
-              </div>
-              <h1 className="mt-2 text-xl font-semibold tracking-tight text-ink">
-                Ecommerce Fulfillment &amp; Dispatch Ledger
+              <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Authorized Workspace
+              </span>
+              <h1 className="mt-4 text-[22px] font-semibold tracking-[-0.02em] text-ink">
+                K. Chinnadurai &amp; Co. Operations
               </h1>
-              <p className="mt-3 text-[13px] leading-relaxed text-muted">
-                Authorized personnel only. Public registration is disabled. Accounts are
-                provisioned by the Team Lead for K. Chinnadurai &amp; Co.
+              <p className="mt-2.5 text-[13px] leading-relaxed text-muted">
+                Unified Shopify order fulfillment, shared staff processing, WhatsApp Cloud reports, creative production, and team communication.
               </p>
             </div>
 
-            <div className="mt-6 border-t border-rule pt-4 space-y-1.5 font-mono text-[11px] text-muted">
-              <div className="flex justify-between">
-                <span>CHANNEL</span>
-                <span className="text-ink">Shopify Admin GraphQL</span>
+            <div className="mt-8 space-y-3 border-t border-rule pt-5 text-[12px]">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-muted">
+                  <Store className="h-3.5 w-3.5" /> Storefront
+                </span>
+                <span className="font-medium text-ink">Shopify GraphQL Admin</span>
               </div>
-              <div className="flex justify-between">
-                <span>ALERTS</span>
-                <span className="text-ink">Meta WhatsApp Cloud</span>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-muted">
+                  <MessageSquare className="h-3.5 w-3.5" /> Reporting
+                </span>
+                <span className="font-medium text-ink">Meta WhatsApp Cloud</span>
               </div>
-              <div className="flex justify-between">
-                <span>SCHEDULE</span>
-                <span className="text-ink">09:00 – 18:30 IST</span>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-muted">
+                  <Clock className="h-3.5 w-3.5" /> Shift Hours
+                </span>
+                <span className="font-medium text-ink tabular-nums">09:00 – 18:30 IST</span>
               </div>
             </div>
           </div>
 
           {/* Auth Form Column */}
           <div className="p-6 sm:p-8 md:col-span-7">
-            <div className="mb-5">
-              <div className="editorial-label">
-                {resetMode ? "Password Recovery" : "Operator Sign In"}
-              </div>
-              <h2 className="mt-1 text-lg font-semibold text-ink">
-                {resetMode ? "Request password reset" : "Sign in to KC Order Desk"}
+            <div className="mb-6">
+              <p className="text-[12px] font-medium text-accent">
+                {resetMode ? "Password Recovery" : "Team Sign In"}
+              </p>
+              <h2 className="mt-1 text-[19px] font-semibold tracking-[-0.015em] text-ink">
+                {resetMode ? "Reset your password" : "Sign in to KC Order Desk"}
               </h2>
             </div>
 
             {error && (
               <div
                 role="alert"
-                className="mb-4 border border-crimson/40 bg-crimson-soft px-3 py-2 text-[12px] text-crimson"
+                className="mb-4 rounded-[10px] border border-crimson/25 bg-crimson-soft px-3.5 py-2.5 text-[13px] text-crimson"
               >
                 {error}
               </div>
@@ -134,11 +148,11 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label htmlFor="email" className="block editorial-label mb-1.5">
+                <label htmlFor="email" className="mb-1.5 block text-[12px] font-medium text-ink">
                   Company Email
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted" />
+                  <Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted" />
                   <input
                     id="email"
                     name="email"
@@ -147,18 +161,18 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@kchinnadurai.in"
-                    className="h-9 w-full border border-rule-strong bg-canvas pl-9 pr-3 text-[13px] text-ink outline-none focus:border-accent"
+                    className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas pl-9 pr-3 text-[13px] text-ink outline-none transition-colors focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/15"
                   />
                 </div>
               </div>
 
               {!resetMode && (
                 <div>
-                  <label htmlFor="password" className="block editorial-label mb-1.5">
+                  <label htmlFor="password" className="mb-1.5 block text-[12px] font-medium text-ink">
                     Password
                   </label>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted" />
+                    <Lock className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted" />
                     <input
                       id="password"
                       name="password"
@@ -167,39 +181,35 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••••••"
-                      className="h-9 w-full border border-rule-strong bg-canvas pl-9 pr-3 text-[13px] text-ink outline-none focus:border-accent"
+                      className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas pl-9 pr-3 text-[13px] text-ink outline-none transition-colors focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/15"
                     />
                   </div>
                 </div>
               )}
 
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center justify-between pt-2">
                 <button
                   type="button"
                   onClick={() => {
                     setResetMode((v) => !v);
                     setError(null);
                   }}
-                  className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-ink underline underline-offset-2"
+                  className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted transition-colors hover:text-ink"
                 >
-                  <KeyRound className="h-3 w-3" />
-                  {resetMode ? "Back to sign in" : "Forgot password?"}
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>{resetMode ? "Back to sign in" : "Forgot password?"}</span>
                 </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="inline-flex h-9 items-center gap-2 bg-accent px-4 text-[13px] font-medium text-accent-ink hover:opacity-95 disabled:opacity-50"
-                >
+                <Button type="submit" variant="primary" size="lg" disabled={loading}>
                   <span>{loading ? "Verifying…" : resetMode ? "Send Reset Link" : "Sign In"}</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
               </div>
             </form>
 
             {isDevFixture && !resetMode && (
-              <div className="mt-6 border-t border-rule pt-4">
-                <div className="editorial-label mb-2">
-                  Dev Fixture Quick-Fill (Isolated Local Mode Only)
+              <div className="mt-6 border-t border-rule pt-5">
+                <div className="mb-2.5 text-[11px] font-semibold text-muted">
+                  Quick Fill Account (Local Dev Mode)
                 </div>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {DEV_ACCOUNTS.map((acc) => (
@@ -210,23 +220,21 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
                         setEmail(acc.email);
                         setPassword("KcDesk!2026");
                       }}
-                      className="flex items-center justify-between border border-rule bg-canvas px-2.5 py-1.5 text-left text-[11px] hover:border-accent hover:bg-panel"
+                      className="flex items-center justify-between rounded-[10px] border border-rule bg-canvas px-3 py-2 text-left text-[12px] transition-colors hover:border-accent/40 hover:bg-panel"
                     >
-                      <span className="font-medium text-ink truncate">{acc.name}</span>
-                      <span className="font-mono text-[10px] text-muted shrink-0 ml-1">
-                        {acc.label}
-                      </span>
+                      <span className="truncate font-medium text-ink">{acc.name}</span>
+                      <span className="ml-2 shrink-0 text-[11px] text-muted">{acc.label}</span>
                     </button>
                   ))}
                 </div>
               </div>
             )}
           </div>
-        </div>
+        </motion.div>
       </main>
 
-      <footer className="border-t border-rule bg-surface px-4 py-3 text-center font-mono text-[10px] text-muted">
-        K. CHINNADURAI &amp; CO. · INTERNAL OPERATIONS PLATFORM · NO PUBLIC REGISTRATION
+      <footer className="border-t border-rule bg-surface px-4 py-3 text-center text-[11px] text-muted">
+        K. Chinnadurai &amp; Co. · Private Internal Platform · Account Provisioning Controlled by Team Lead
       </footer>
     </div>
   );

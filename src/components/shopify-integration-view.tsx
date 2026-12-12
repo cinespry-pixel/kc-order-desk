@@ -14,6 +14,13 @@ import {
 } from "lucide-react";
 import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useToast } from "@/components/toast-provider";
+import {
+  Button,
+  PageHeader,
+  PageTransition,
+  SectionHeader,
+  SurfaceCard,
+} from "@/components/ui/primitives";
 import { formatIstDateTime } from "@/lib/timezone";
 import type { ShopifyStore, SyncLog, UserRole, WebhookEvent } from "@/lib/types";
 
@@ -243,251 +250,239 @@ export function ShopifyIntegrationView({
   const webhookUrl = `${appOrigin}/api/integrations/shopify/webhook`;
 
   return (
-    <div className="space-y-5 animate-kc-fade-up">
+    <PageTransition>
       <ReadOnlyBanner userRole={userRole} isDevFixture={isDevFixture} />
 
-      <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="editorial-label">
-            Shopify Dev Dashboard App · Client Credentials, OAuth &amp; GraphQL Sync
-          </div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight">Shopify Integration</h1>
-        </div>
-        {isLead && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={testing}
-              onClick={testConnection}
-              className="inline-flex h-8 items-center gap-1.5 border border-rule-strong bg-surface px-3 text-[12px] font-medium transition-colors hover:border-accent hover:bg-panel"
-            >
-              <Plug className="h-3.5 w-3.5" />
-              <span>{testing ? "Testing…" : "Test Connection"}</span>
-            </button>
-            <button
-              type="button"
-              disabled={syncing}
-              onClick={() => triggerSync("incremental")}
-              className="inline-flex h-8 items-center gap-1.5 border border-rule-strong bg-panel px-3 text-[12px] font-medium hover:bg-panel-hover"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-              <span>Incremental Sync</span>
-            </button>
-            <button
-              type="button"
-              disabled={syncing}
-              onClick={() => triggerSync("initial")}
-              className="inline-flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-medium text-accent-ink transition-opacity hover:opacity-95"
-            >
-              <History className="h-3.5 w-3.5" />
-              <span>{syncing ? "Syncing…" : "Sync All Previous Orders"}</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        eyebrow="Shopify Dev Dashboard App · Client Credentials, OAuth & GraphQL Sync"
+        title="Shopify Integration"
+        actions={
+          isLead && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" disabled={testing} onClick={testConnection}>
+                <Plug className="h-3.5 w-3.5" />
+                <span>{testing ? "Testing…" : "Test Connection"}</span>
+              </Button>
+              <Button
+                variant="subtle"
+                disabled={syncing}
+                onClick={() => triggerSync("incremental")}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+                <span>Incremental Sync</span>
+              </Button>
+              <Button variant="primary" disabled={syncing} onClick={() => triggerSync("initial")}>
+                <History className="h-3.5 w-3.5" />
+                <span>{syncing ? "Syncing…" : "Sync All Previous Orders"}</span>
+              </Button>
+            </div>
+          )
+        }
+      />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Manual / Shopify Dev App Credentials Form */}
-        <form
-          onSubmit={saveStoreConfig}
-          className="border border-rule bg-surface p-4 space-y-3.5 lg:col-span-6"
-        >
-          <div className="flex items-center justify-between border-b border-rule pb-2.5">
-            <div>
-              <div className="editorial-label">Shopify App Setup &amp; Authentication</div>
-              <h2 className="text-[14px] font-semibold">Shopify Admin API Credentials</h2>
-            </div>
-            <span
-              className={`font-mono text-[10px] uppercase px-2 py-0.5 border ${
-                hasAdminToken
-                  ? "border-emerald/40 bg-emerald-soft text-emerald"
-                  : hasClientId && hasClientSecret
-                    ? "border-steel/40 bg-steel-soft text-steel"
-                    : "border-amber/40 bg-amber-soft text-amber"
-              }`}
-            >
-              {hasAdminToken
-                ? "Connected Token"
-                : hasClientId && hasClientSecret
-                  ? "Credentials Saved"
-                  : "Not Configured"}
-            </span>
-          </div>
-
-          {/* Auth Method Selector */}
-          <div className="grid grid-cols-3 border border-rule-strong bg-canvas p-0.5">
-            {(
-              [
-                { key: "client_credentials", label: "Dev App (Auto 24h)" },
-                { key: "oauth", label: "Dev App (OAuth)" },
-                { key: "direct_token", label: "Direct Token" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                disabled={!isLead}
-                onClick={() => setAuthMode(tab.key)}
-                className={`py-1.5 font-mono text-[10px] uppercase transition-colors ${
-                  authMode === tab.key
-                    ? "bg-accent text-accent-ink font-semibold"
-                    : "text-muted hover:text-ink"
+        <SurfaceCard padding="md" className="lg:col-span-6">
+          <form onSubmit={saveStoreConfig} className="space-y-4">
+            <div className="flex items-center justify-between border-b border-rule pb-3">
+              <div>
+                <div className="text-[12px] font-medium text-muted">
+                  Shopify App Setup &amp; Authentication
+                </div>
+                <h2 className="text-[15px] font-semibold">Shopify Admin API Credentials</h2>
+              </div>
+              <span
+                className={`rounded-[8px] px-2.5 py-1 text-[11px] font-medium ${
+                  hasAdminToken
+                    ? "bg-emerald-soft text-emerald"
+                    : hasClientId && hasClientSecret
+                      ? "bg-steel-soft text-steel"
+                      : "bg-amber-soft text-amber"
                 }`}
               >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="editorial-label block mb-1">Store Display Name *</label>
-              <input
-                required
-                disabled={!isLead}
-                value={storeName}
-                onChange={(e) => setStoreName(e.target.value)}
-                className="h-9 w-full border border-rule-strong bg-canvas px-2.5 text-[13px] disabled:opacity-60"
-              />
+                {hasAdminToken
+                  ? "Connected Token"
+                  : hasClientId && hasClientSecret
+                    ? "Credentials Saved"
+                    : "Not Configured"}
+              </span>
             </div>
-            <div>
-              <label className="editorial-label block mb-1">MyShopify Domain *</label>
-              <input
-                required
-                disabled={!isLead}
-                value={shopDomain}
-                onChange={(e) => setShopDomain(e.target.value)}
-                placeholder="kchinnadurai.myshopify.com"
-                className="h-9 w-full border border-rule-strong bg-canvas px-2.5 font-mono text-[12px] disabled:opacity-60"
-              />
-            </div>
-          </div>
 
-          {authMode !== "direct_token" ? (
+            <div className="grid grid-cols-3 rounded-[10px] border border-rule bg-canvas p-0.5">
+              {(
+                [
+                  { key: "client_credentials", label: "Dev App (Auto 24h)" },
+                  { key: "oauth", label: "Dev App (OAuth)" },
+                  { key: "direct_token", label: "Direct Token" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  disabled={!isLead}
+                  onClick={() => setAuthMode(tab.key)}
+                  className={`rounded-[8px] py-1.5 text-[11.5px] font-medium transition-colors ${
+                    authMode === tab.key
+                      ? "bg-accent text-accent-ink shadow-sm"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="editorial-label block mb-1">
-                  App Client ID {hasClientId ? "(Saved — enter to update)" : "*"}
+                <label className="mb-1 block text-[12px] font-medium text-ink">
+                  Store Display Name *
                 </label>
                 <input
-                  required={!hasClientId}
+                  required
                   disabled={!isLead}
-                  value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  placeholder={hasClientId ? "••••••••••••••••" : "32-char Client ID"}
-                  className="h-9 w-full border border-rule-strong bg-canvas px-2.5 font-mono text-[12px] disabled:opacity-60"
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                  className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] disabled:opacity-60"
                 />
               </div>
               <div>
-                <label className="editorial-label block mb-1">
-                  App Client Secret {hasClientSecret ? "(Saved — enter to rotate)" : "*"}
+                <label className="mb-1 block text-[12px] font-medium text-ink">
+                  MyShopify Domain *
+                </label>
+                <input
+                  required
+                  disabled={!isLead}
+                  value={shopDomain}
+                  onChange={(e) => setShopDomain(e.target.value)}
+                  placeholder="kchinnadurai.myshopify.com"
+                  className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            {authMode !== "direct_token" ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-ink">
+                    App Client ID {hasClientId ? "(Saved)" : "*"}
+                  </label>
+                  <input
+                    required={!hasClientId}
+                    disabled={!isLead}
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                    placeholder={hasClientId ? "••••••••••••••••" : "32-char Client ID"}
+                    className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-ink">
+                    App Client Secret {hasClientSecret ? "(Saved)" : "*"}
+                  </label>
+                  <input
+                    type="password"
+                    required={!hasClientSecret}
+                    disabled={!isLead}
+                    value={clientSecret}
+                    onChange={(e) => setClientSecret(e.target.value)}
+                    placeholder={hasClientSecret ? "••••••••••••••••" : "shpss_…"}
+                    className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] disabled:opacity-60"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-ink">
+                  Admin API Access Token {hasAdminToken ? "(Saved)" : "*"}
                 </label>
                 <input
                   type="password"
-                  required={!hasClientSecret}
+                  required={!hasAdminToken}
                   disabled={!isLead}
-                  value={clientSecret}
-                  onChange={(e) => setClientSecret(e.target.value)}
-                  placeholder={hasClientSecret ? "••••••••••••••••" : "shpss_…"}
-                  className="h-9 w-full border border-rule-strong bg-canvas px-2.5 font-mono text-[12px] disabled:opacity-60"
+                  value={adminToken}
+                  onChange={(e) => setAdminToken(e.target.value)}
+                  placeholder={hasAdminToken ? "••••••••••••••••" : "shpat_…"}
+                  className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] disabled:opacity-60"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-ink">
+                  Admin API Version
+                </label>
+                <input
+                  required
+                  disabled={!isLead}
+                  value={apiVersion}
+                  onChange={(e) => setApiVersion(e.target.value)}
+                  placeholder="2026-01"
+                  className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] disabled:opacity-60"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-ink">
+                  Webhook Secret (Optional)
+                </label>
+                <input
+                  type="password"
+                  disabled={!isLead}
+                  value={webhookSecret}
+                  onChange={(e) => setWebhookSecret(e.target.value)}
+                  placeholder="Uses Client Secret if blank"
+                  className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] disabled:opacity-60"
                 />
               </div>
             </div>
-          ) : (
-            <div>
-              <label className="editorial-label block mb-1">
-                Admin API Access Token {hasAdminToken ? "(Saved — enter to rotate)" : "*"}
+
+            {isLead && authMode !== "oauth" && (
+              <label className="flex items-center gap-2.5 rounded-[10px] bg-panel/60 px-3 py-2.5 text-[12.5px]">
+                <input
+                  type="checkbox"
+                  checked={syncAllPrevious}
+                  onChange={(e) => setSyncAllPrevious(e.target.checked)}
+                />
+                <span>
+                  Automatically sync <strong>all previous orders</strong> right after saving
+                </span>
               </label>
-              <input
-                type="password"
-                required={!hasAdminToken}
-                disabled={!isLead}
-                value={adminToken}
-                onChange={(e) => setAdminToken(e.target.value)}
-                placeholder={hasAdminToken ? "••••••••••••••••" : "shpat_…"}
-                className="h-9 w-full border border-rule-strong bg-canvas px-2.5 font-mono text-[12px] disabled:opacity-60"
-              />
+            )}
+
+            {isLead && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button type="submit" variant="primary" disabled={saving}>
+                  {saving
+                    ? "Connecting…"
+                    : authMode === "oauth"
+                      ? "Save Credentials (Step 1)"
+                      : syncAllPrevious
+                        ? "Save & Sync All Previous Orders"
+                        : "Save Store Credentials"}
+                </Button>
+
+                {authMode === "oauth" && (
+                  <a
+                    href={`/api/integrations/shopify/oauth/start${
+                      shopDomain ? `?shop=${encodeURIComponent(shopDomain)}` : ""
+                    }`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-accent/30 bg-accent-soft px-4 text-[13px] font-semibold text-accent transition-colors hover:bg-accent hover:text-accent-ink"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    <span>Install via Shopify OAuth (Step 2)</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            )}
+          </form>
+        </SurfaceCard>
+
+        <SurfaceCard padding="md" className="space-y-4 lg:col-span-6">
+          <div className="border-b border-rule pb-3">
+            <div className="text-[12px] font-medium text-muted">
+              Shopify Dev Dashboard (dev.shopify.com)
             </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="editorial-label block mb-1">Admin API Version</label>
-              <input
-                required
-                disabled={!isLead}
-                value={apiVersion}
-                onChange={(e) => setApiVersion(e.target.value)}
-                placeholder="2026-01"
-                className="h-9 w-full border border-rule-strong bg-canvas px-2.5 font-mono text-[12px] disabled:opacity-60"
-              />
-            </div>
-            <div>
-              <label className="editorial-label block mb-1">
-                Webhook Secret (Optional if Client Secret set)
-              </label>
-              <input
-                type="password"
-                disabled={!isLead}
-                value={webhookSecret}
-                onChange={(e) => setWebhookSecret(e.target.value)}
-                placeholder="HMAC secret or uses Client Secret"
-                className="h-9 w-full border border-rule-strong bg-canvas px-2.5 font-mono text-[12px] disabled:opacity-60"
-              />
-            </div>
-          </div>
-
-          {isLead && authMode !== "oauth" && (
-            <label className="flex items-center gap-2 border border-rule bg-panel px-2.5 py-2 text-[12px]">
-              <input
-                type="checkbox"
-                checked={syncAllPrevious}
-                onChange={(e) => setSyncAllPrevious(e.target.checked)}
-              />
-              <span>
-                Automatically sync <strong>all previous orders</strong> from this Shopify website
-                right after saving
-              </span>
-            </label>
-          )}
-
-          {isLead && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={saving}
-                className="h-9 bg-accent px-4 text-[12px] font-medium text-accent-ink transition-opacity hover:opacity-95 disabled:opacity-50"
-              >
-                {saving
-                  ? "Connecting…"
-                  : authMode === "oauth"
-                    ? "Save Credentials (Step 1)"
-                    : syncAllPrevious
-                      ? "Save & Sync All Previous Orders"
-                      : "Save Store Credentials"}
-              </button>
-
-              {authMode === "oauth" && (
-                <a
-                  href={`/api/integrations/shopify/oauth/start${
-                    shopDomain ? `?shop=${encodeURIComponent(shopDomain)}` : ""
-                  }`}
-                  className="inline-flex h-9 items-center gap-1.5 border border-accent bg-accent-soft px-4 text-[12px] font-semibold text-accent hover:bg-accent hover:text-accent-ink transition-colors"
-                >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  <span>Install via Shopify OAuth (Step 2)</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-            </div>
-          )}
-        </form>
-
-        {/* Copyable Shopify Dev Dashboard Blueprint + Webhook Card */}
-        <div className="border border-rule bg-surface p-4 space-y-3 lg:col-span-6">
-          <div className="border-b border-rule pb-2.5">
-            <div className="editorial-label">Shopify Dev Dashboard (dev.shopify.com)</div>
-            <h2 className="text-[14px] font-semibold">App URLs, Scopes &amp; Webhooks</h2>
+            <h2 className="text-[15px] font-semibold">App URLs, Scopes &amp; Webhooks</h2>
           </div>
 
           <div className="space-y-2.5 text-[12px]">
@@ -497,13 +492,13 @@ export function ShopifyIntegrationView({
               { key: "webhook", label: "Webhook Endpoint", value: webhookUrl },
               { key: "scopes", label: "Required Access Scopes", value: scopesString },
             ].map((item) => (
-              <div key={item.key} className="border border-rule bg-canvas p-2">
+              <div key={item.key} className="rounded-[10px] border border-rule bg-canvas p-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="editorial-label">{item.label}</span>
+                  <span className="text-[11.5px] font-medium text-muted">{item.label}</span>
                   <button
                     type="button"
                     onClick={() => copyValue(item.key, item.value)}
-                    className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-accent hover:underline"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-accent hover:underline"
                   >
                     {copiedField === item.key ? (
                       <>
@@ -516,96 +511,87 @@ export function ShopifyIntegrationView({
                     )}
                   </button>
                 </div>
-                <div className="mt-1 truncate font-mono text-[11px] text-ink">{item.value}</div>
+                <div className="mt-1 truncate font-mono text-[11.5px] text-ink">{item.value}</div>
               </div>
             ))}
           </div>
 
-          <div className="space-y-1.5 border-t border-rule pt-2.5 text-[12px]">
+          <div className="space-y-2 border-t border-rule pt-3 text-[12.5px]">
             <div className="flex items-center justify-between">
               <span className="text-muted">Signature Check</span>
-              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald">
+              <span className="inline-flex items-center gap-1 font-medium text-emerald">
                 <ShieldCheck className="h-3.5 w-3.5" /> HMAC-SHA256 Timing-Safe
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted">Last Synced Cursor</span>
-              <span className="font-mono text-[11px] text-ink truncate max-w-[200px]">
+              <span className="max-w-[200px] truncate text-ink">
                 {lastCursor || "Initial full sync pending"}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted">Last Sync Timestamp</span>
-              <span className="font-mono text-[11px]">{formatIstDateTime(lastSyncAt)}</span>
+              <span className="tabular-nums">{formatIstDateTime(lastSyncAt)}</span>
             </div>
           </div>
 
-          <div className="border-t border-rule pt-2">
-            <div className="editorial-label mb-1">
+          <div className="border-t border-rule pt-3">
+            <div className="mb-1.5 text-[12px] font-medium text-muted">
               Recent Webhook Events ({initialWebhooks.length})
             </div>
             {initialWebhooks.length > 0 ? (
               initialWebhooks.slice(0, 3).map((w) => (
                 <div
                   key={w.id}
-                  className="flex items-center justify-between py-1 font-mono text-[11px]"
+                  className="flex items-center justify-between py-1 text-[12px]"
                 >
-                  <span className="inline-flex items-center gap-1">
-                    <CheckCircle2 className="h-3 w-3 text-emerald" />
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald" />
                     {w.topic}
                   </span>
-                  <span className="text-muted">{formatIstDateTime(w.received_at)}</span>
+                  <span className="tabular-nums text-muted">{formatIstDateTime(w.received_at)}</span>
                 </div>
               ))
             ) : (
-              <p className="py-1.5 text-[12px] text-muted">
-                No webhook events recorded yet.
-              </p>
+              <p className="py-1 text-[12.5px] text-muted">No webhook events recorded yet.</p>
             )}
           </div>
-        </div>
+        </SurfaceCard>
       </div>
 
       {/* Sync History */}
-      <section className="border border-rule bg-surface">
-        <div className="border-b border-rule bg-panel px-4 py-2.5">
-          <div className="editorial-label">Synchronization Ledger</div>
-          <h2 className="text-[14px] font-semibold">Sync History &amp; Error Logs</h2>
-        </div>
+      <SurfaceCard padding="none" className="overflow-hidden">
+        <SectionHeader title="Sync History & Error Logs" subtitle="Synchronization ledger" />
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase text-muted">
-                <th className="px-3 py-2">Started (IST)</th>
-                <th className="px-3 py-2">Sync Type</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2 text-right">Fetched</th>
-                <th className="px-3 py-2 text-right">Upserted</th>
-                <th className="px-3 py-2">Details</th>
+              <tr className="border-b border-rule bg-panel/60 text-[12px] font-medium text-muted">
+                <th className="px-4 py-2.5">Started (IST)</th>
+                <th className="px-4 py-2.5">Sync Type</th>
+                <th className="px-4 py-2.5">Status</th>
+                <th className="px-4 py-2.5 text-right">Fetched</th>
+                <th className="px-4 py-2.5 text-right">Upserted</th>
+                <th className="px-4 py-2.5">Details</th>
               </tr>
             </thead>
             <tbody>
               {syncLogs.map((s) => (
-                <tr key={s.id} className="hover:bg-panel/50">
-                  <td className="ledger-cell font-mono text-[11px] text-muted">
+                <tr key={s.id} className="transition-colors hover:bg-panel/45">
+                  <td className="ledger-cell text-[12px] text-muted tabular-nums">
                     {formatIstDateTime(s.started_at)}
                   </td>
-                  <td className="ledger-cell font-mono text-[11px] uppercase">{s.sync_type}</td>
-                  <td className="ledger-cell font-mono text-[11px]">{s.status}</td>
-                  <td className="ledger-cell text-right font-mono tabular-nums">
-                    {s.orders_fetched}
-                  </td>
-                  <td className="ledger-cell text-right font-mono tabular-nums">
-                    {s.orders_upserted}
-                  </td>
-                  <td className="ledger-cell font-mono text-[11px] text-muted">
+                  <td className="ledger-cell capitalize">{s.sync_type}</td>
+                  <td className="ledger-cell capitalize">{s.status}</td>
+                  <td className="ledger-cell text-right tabular-nums">{s.orders_fetched}</td>
+                  <td className="ledger-cell text-right tabular-nums">{s.orders_upserted}</td>
+                  <td className="ledger-cell text-[12px] text-muted">
                     {s.error_details ? JSON.stringify(s.error_details) : "OK"}
                   </td>
                 </tr>
               ))}
               {syncLogs.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-[12px] text-muted">
+                  <td colSpan={6} className="px-4 py-8 text-center text-[13px] text-muted">
                     No sync runs recorded yet. Enter your store credentials and click &ldquo;Save &amp; Sync All Previous Orders&rdquo;.
                   </td>
                 </tr>
@@ -613,7 +599,7 @@ export function ShopifyIntegrationView({
             </tbody>
           </table>
         </div>
-      </section>
-    </div>
+      </SurfaceCard>
+    </PageTransition>
   );
 }

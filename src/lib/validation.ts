@@ -164,6 +164,28 @@ export const createChatMessageSchema = z.object({
   recipient_id: z.string().nullable().optional(),
   body: z.string().trim().min(1, "Message cannot be empty").max(2000),
   reference_url: z.string().trim().max(500).nullable().optional(),
+  reply_to: z
+    .object({
+      id: z.string().min(1),
+      sender_name: z.string().min(1),
+      body: z.string().min(1).max(300),
+    })
+    .nullable()
+    .optional(),
+  attachment: z
+    .object({
+      name: z.string().min(1).max(160),
+      type: z.string().min(1).max(100),
+      data_url: z.string().max(650000),
+    })
+    .nullable()
+    .optional(),
+});
+
+export const mutateChatMessageSchema = z.object({
+  action: z.enum(["edit", "react", "pin"]),
+  body: z.string().trim().min(1).max(2000).optional(),
+  emoji: z.string().trim().min(1).max(16).optional(),
 });
 
 export const updateTeamMemberSchema = z.object({

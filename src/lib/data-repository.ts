@@ -2512,6 +2512,20 @@ export async function addContentComment(
   return { ...data, author_name: session.user.full_name } as ContentComment;
 }
 
+interface ChatMessageMeta {
+  edited_at?: string | null;
+  is_pinned?: boolean;
+  reply_to?: { id: string; sender_name: string; body: string } | null;
+  reactions?: Record<string, string[]>;
+  attachment?: { name: string; type: string; data_url: string } | null;
+}
+
+export interface ChatSidebarMetadata {
+  unreadByChannel: Record<string, number>;
+  onlineUserIds: string[];
+  peerReadAt: Record<string, string>;
+}
+
 export async function listChatMessages(
   session: SessionContext,
   channelKey: string
@@ -2532,27 +2546,162 @@ export async function listChatMessages(
 
   const supabase = await createSupabaseServerClient();
   if (!supabase) return [];
-  const [{ data: msgs }, { data: profiles }] = await Promise.all([
+  const admin = createSupabaseAdminClient();
+  const [{ data: msgs }, { data: profiles }, metaRes] = await Promise.all([
     supabase
       .from("chat_messages")
       .select("*")
       .eq("channel_key", channelKey)
       .order("created_at", { ascending: true })
-      .limit(200),
+      .limit(250),
     supabase.from("profiles").select("id, full_name, job_title, avatar_initials"),
+    admin
+      ?.from("application_settings")
+      .select("value")
+      .eq("key", "chat_meta")
+      .maybeSingle() || Promise.resolve({ data: null }),
   ]);
   const profMap = new Map((profiles || []).map((p) => [p.id, p]));
-  return (msgs || []).map((m) => ({
-    ...m,
-    sender_name: profMap.get(m.sender_id)?.full_name || "Teammate",
-    sender_title: profMap.get(m.sender_id)?.job_title || "",
-    sender_initials: profMap.get(m.sender_id)?.avatar_initials || "KC",
-  })) as ChatMessage[];
+  const metaMap = (metaRes.data?.value || {}) as Record<string, ChatMessageMeta>;
+  return (msgs || []).map((m) => {
+    const meta = metaMap[m.id] || {};
+    return {
+      ...m,
+      sender_name: profMap.get(m.sender_id)?.full_name || "Teammate",
+      sender_title: profMap.get(m.sender_id)?.job_title || "",
+      sender_initials: profMap.get(m.sender_id)?.avatar_initials || "KC",
+      edited_at: meta.edited_at ?? null,
+      is_pinned: Boolean(meta.is_pinned),
+      reply_to: meta.reply_to ?? null,
+      reactions: meta.reactions ?? {},
+      attachment: meta.attachment ?? null,
+    };
+  }) as ChatMessage[];
+}
+
+export async function getChatSidebarMetadata(
+  session: SessionContext
+): Promise<ChatSidebarMetadata> {
+  const unreadByChannel: Record<string, number> = {};
+  const peerReadAt: Record<string, string> = {};
+
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    const myReads = state.chatReadState?.[session.user.id] || {};
+    for (const m of state.chatMessages) {
+      if (m.channel_key.startsWith("dm:")) {
+        const participants = m.channel_key.slice(3).split(":");
+        if (!participants.includes(session.user.id)) continue;
+      }
+      if (m.sender_id === session.user.id) continue;
+      const lastSeen = myReads[m.channel_key];
+      if (!lastSeen || new Date(m.created_at).getTime() > new Date(lastSeen).getTime()) {
+        unreadByChannel[m.channel_key] = (unreadByChannel[m.channel_key] || 0) + 1;
+      }
+    }
+    const onlineUserIds = Array.from(
+      new Set([
+        session.user.id,
+        ...state.attendanceSessions.filter((s) => !s.logout_at).map((s) => s.user_id),
+      ])
+    );
+    return { unreadByChannel, onlineUserIds, peerReadAt };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const admin = createSupabaseAdminClient();
+  if (!supabase || !admin) {
+    return { unreadByChannel, onlineUserIds: [session.user.id], peerReadAt };
+  }
+
+  const [{ data: msgs }, { data: activeAtt }, { data: readSetting }] = await Promise.all([
+    supabase
+      .from("chat_messages")
+      .select("id, channel_key, sender_id, recipient_id, created_at")
+      .order("created_at", { ascending: false })
+      .limit(500),
+    supabase.from("attendance_sessions").select("user_id").is("logout_at", null),
+    admin.from("application_settings").select("value").eq("key", "chat_read_state").maybeSingle(),
+  ]);
+
+  const allReadState = (readSetting?.value || {}) as Record<string, Record<string, string>>;
+  const myReads = allReadState[session.user.id] || {};
+
+  for (const m of msgs || []) {
+    if (m.sender_id !== session.user.id) {
+      const lastSeen = myReads[m.channel_key];
+      if (!lastSeen || new Date(m.created_at).getTime() > new Date(lastSeen).getTime()) {
+        unreadByChannel[m.channel_key] = (unreadByChannel[m.channel_key] || 0) + 1;
+      }
+    }
+  }
+
+  for (const [uid, chMap] of Object.entries(allReadState)) {
+    if (uid === session.user.id) continue;
+    for (const [chKey, ts] of Object.entries(chMap || {})) {
+      if (!peerReadAt[chKey] || new Date(ts).getTime() > new Date(peerReadAt[chKey]).getTime()) {
+        peerReadAt[chKey] = ts;
+      }
+    }
+  }
+
+  const onlineUserIds = Array.from(
+    new Set([session.user.id, ...(activeAtt || []).map((a) => a.user_id)])
+  );
+
+  return { unreadByChannel, onlineUserIds, peerReadAt };
+}
+
+export async function markChatChannelRead(
+  session: SessionContext,
+  channelKey: string
+) {
+  const nowIso = new Date().toISOString();
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState } = await getDevLib();
+    const state = readDevState();
+    state.chatReadState = state.chatReadState || {};
+    state.chatReadState[session.user.id] = {
+      ...(state.chatReadState[session.user.id] || {}),
+      [channelKey]: nowIso,
+    };
+    writeDevState(state);
+    return;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) return;
+  const { data: existing } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "chat_read_state")
+    .maybeSingle();
+  const prev = (existing?.value || {}) as Record<string, Record<string, string>>;
+  const next = {
+    ...prev,
+    [session.user.id]: {
+      ...(prev[session.user.id] || {}),
+      [channelKey]: nowIso,
+    },
+  };
+  await admin.from("application_settings").upsert({
+    key: "chat_read_state",
+    value: next,
+    updated_by: session.user.id,
+  });
 }
 
 export async function sendChatMessage(
   session: SessionContext,
-  input: { channel_key: string; recipient_id?: string | null; body: string; reference_url?: string | null }
+  input: {
+    channel_key: string;
+    recipient_id?: string | null;
+    body: string;
+    reference_url?: string | null;
+    reply_to?: { id: string; sender_name: string; body: string } | null;
+    attachment?: { name: string; type: string; data_url: string } | null;
+  }
 ): Promise<ChatMessage> {
   const nowIso = new Date().toISOString();
   if (session.isDevFixture) {
@@ -2569,8 +2718,18 @@ export async function sendChatMessage(
       body: input.body,
       reference_url: input.reference_url ?? null,
       created_at: nowIso,
+      edited_at: null,
+      is_pinned: false,
+      reply_to: input.reply_to ?? null,
+      reactions: {},
+      attachment: input.attachment ?? null,
     };
     state.chatMessages.push(msg);
+    state.chatReadState = state.chatReadState || {};
+    state.chatReadState[session.user.id] = {
+      ...(state.chatReadState[session.user.id] || {}),
+      [input.channel_key]: nowIso,
+    };
     writeDevState(state);
     return msg;
   }
@@ -2589,10 +2748,294 @@ export async function sendChatMessage(
     .select("*")
     .single();
   if (error) throw new Error(error.message);
+
+  if (input.reply_to || input.attachment) {
+    const admin = createSupabaseAdminClient();
+    if (admin) {
+      const { data: existing } = await admin
+        .from("application_settings")
+        .select("value")
+        .eq("key", "chat_meta")
+        .maybeSingle();
+      const prev = (existing?.value || {}) as Record<string, ChatMessageMeta>;
+      prev[data.id] = {
+        ...(prev[data.id] || {}),
+        reply_to: input.reply_to ?? null,
+        attachment: input.attachment ?? null,
+      };
+      await admin.from("application_settings").upsert({
+        key: "chat_meta",
+        value: prev,
+        updated_by: session.user.id,
+      });
+    }
+  }
+
+  await markChatChannelRead(session, input.channel_key);
+
   return {
     ...data,
     sender_name: session.user.full_name,
     sender_title: session.user.job_title,
     sender_initials: session.user.avatar_initials,
+    edited_at: null,
+    is_pinned: false,
+    reply_to: input.reply_to ?? null,
+    reactions: {},
+    attachment: input.attachment ?? null,
   } as ChatMessage;
+}
+
+export async function mutateChatMessage(
+  session: SessionContext,
+  messageId: string,
+  input: { action: "edit" | "react" | "pin"; body?: string; emoji?: string }
+): Promise<ChatMessage> {
+  const nowIso = new Date().toISOString();
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState } = await getDevLib();
+    const state = readDevState();
+    const idx = state.chatMessages.findIndex((m) => m.id === messageId);
+    if (idx < 0) throw new Error("Message not found");
+    const msg = { ...state.chatMessages[idx] };
+
+    if (input.action === "edit") {
+      if (msg.sender_id !== session.user.id) {
+        throw new Error("You can only edit your own messages");
+      }
+      if (!input.body?.trim()) throw new Error("Message cannot be empty");
+      msg.body = input.body.trim();
+      msg.edited_at = nowIso;
+    } else if (input.action === "pin") {
+      msg.is_pinned = !msg.is_pinned;
+    } else if (input.action === "react" && input.emoji) {
+      const reactions = { ...(msg.reactions || {}) };
+      const existingUsers = reactions[input.emoji] || [];
+      reactions[input.emoji] = existingUsers.includes(session.user.id)
+        ? existingUsers.filter((u) => u !== session.user.id)
+        : [...existingUsers, session.user.id];
+      if (reactions[input.emoji].length === 0) delete reactions[input.emoji];
+      msg.reactions = reactions;
+    }
+
+    state.chatMessages[idx] = msg;
+    writeDevState(state);
+    return msg;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+  const { data: msgRow, error } = await admin
+    .from("chat_messages")
+    .select("*")
+    .eq("id", messageId)
+    .single();
+  if (error || !msgRow) throw new Error("Message not found");
+
+  if (msgRow.recipient_id && msgRow.recipient_id !== session.user.id && msgRow.sender_id !== session.user.id) {
+    throw new Error("Not authorized for this conversation");
+  }
+
+  const { data: metaRes } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "chat_meta")
+    .maybeSingle();
+  const metaMap = (metaRes?.value || {}) as Record<string, ChatMessageMeta>;
+  const currentMeta = { ...(metaMap[messageId] || {}) };
+
+  let updatedBody = msgRow.body;
+  if (input.action === "edit") {
+    if (msgRow.sender_id !== session.user.id) {
+      throw new Error("You can only edit your own messages");
+    }
+    if (!input.body?.trim()) throw new Error("Message cannot be empty");
+    updatedBody = input.body.trim();
+    const { error: updErr } = await admin
+      .from("chat_messages")
+      .update({ body: updatedBody })
+      .eq("id", messageId);
+    if (updErr) throw new Error(updErr.message);
+    currentMeta.edited_at = nowIso;
+  } else if (input.action === "pin") {
+    currentMeta.is_pinned = !currentMeta.is_pinned;
+  } else if (input.action === "react" && input.emoji) {
+    const reactions = { ...(currentMeta.reactions || {}) };
+    const users = reactions[input.emoji] || [];
+    reactions[input.emoji] = users.includes(session.user.id)
+      ? users.filter((u) => u !== session.user.id)
+      : [...users, session.user.id];
+    if (reactions[input.emoji].length === 0) delete reactions[input.emoji];
+    currentMeta.reactions = reactions;
+  }
+
+  metaMap[messageId] = currentMeta;
+  await admin.from("application_settings").upsert({
+    key: "chat_meta",
+    value: metaMap,
+    updated_by: session.user.id,
+  });
+
+  const { data: prof } = await admin
+    .from("profiles")
+    .select("full_name, job_title, avatar_initials")
+    .eq("id", msgRow.sender_id)
+    .maybeSingle();
+
+  return {
+    ...msgRow,
+    body: updatedBody,
+    sender_name: prof?.full_name || "Teammate",
+    sender_title: prof?.job_title || "",
+    sender_initials: prof?.avatar_initials || "KC",
+    edited_at: currentMeta.edited_at ?? null,
+    is_pinned: Boolean(currentMeta.is_pinned),
+    reply_to: currentMeta.reply_to ?? null,
+    reactions: currentMeta.reactions ?? {},
+    attachment: currentMeta.attachment ?? null,
+  } as ChatMessage;
+}
+
+export async function deleteChatMessage(session: SessionContext, messageId: string) {
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState } = await getDevLib();
+    const state = readDevState();
+    const target = state.chatMessages.find((m) => m.id === messageId);
+    if (!target) throw new Error("Message not found");
+    if (target.sender_id !== session.user.id && session.user.role_id !== "team_lead") {
+      throw new Error("Only the sender or Team Lead can delete this message");
+    }
+    state.chatMessages = state.chatMessages.filter((m) => m.id !== messageId);
+    writeDevState(state);
+    return;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+  const { data: target, error } = await admin
+    .from("chat_messages")
+    .select("*")
+    .eq("id", messageId)
+    .single();
+  if (error || !target) throw new Error("Message not found");
+  if (target.sender_id !== session.user.id && session.user.role_id !== "team_lead") {
+    throw new Error("Only the sender or Team Lead can delete this message");
+  }
+
+  await admin.from("chat_messages").delete().eq("id", messageId);
+}
+
+export interface ShellNavCounts {
+  pendingOrders: number;
+  unfulfilledOrders: number;
+  overdueOrders: number;
+  onHoldOrders: number;
+  notifications: number;
+  pendingTasks: number;
+}
+
+export async function getShellNavCounts(
+  session: SessionContext
+): Promise<ShellNavCounts> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    const now = Date.now();
+    const pendingOrders = state.orders.filter(
+      (o) => !o.is_cancelled && o.internal_status !== "completed"
+    ).length;
+    const unfulfilledOrders = state.orders.filter(
+      (o) =>
+        !o.is_cancelled &&
+        (o.shopify_fulfillment_status === "unfulfilled" ||
+          o.shopify_fulfillment_status === "partial")
+    ).length;
+    const overdueOrders = state.orders.filter(
+      (o) =>
+        !o.is_cancelled &&
+        o.internal_status !== "completed" &&
+        o.shopify_fulfillment_status !== "fulfilled" &&
+        now > new Date(o.due_at).getTime()
+    ).length;
+    const onHoldOrders = state.orders.filter(
+      (o) => !o.is_cancelled && o.internal_status === "on_hold"
+    ).length;
+    const notifications = state.teamTasks.filter(
+      (t) => t.assigned_to === session.user.id && t.update_requested
+    ).length + state.queue.filter((q) => q.status === "failed").length;
+    const pendingTasks = state.teamTasks.filter(
+      (t) => t.status !== "completed"
+    ).length;
+    return {
+      pendingOrders,
+      unfulfilledOrders,
+      overdueOrders,
+      onHoldOrders,
+      notifications,
+      pendingTasks,
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return {
+      pendingOrders: 0,
+      unfulfilledOrders: 0,
+      overdueOrders: 0,
+      onHoldOrders: 0,
+      notifications: 0,
+      pendingTasks: 0,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const [
+    { count: pendingOrders },
+    { count: unfulfilledOrders },
+    { count: overdueOrders },
+    { count: onHoldOrders },
+    { count: pendingTasks },
+    { count: updateRequests },
+  ] = await Promise.all([
+    supabase
+      .from("orders")
+      .select("*", { count: "exact", head: true })
+      .eq("is_cancelled", false)
+      .neq("internal_status", "completed"),
+    supabase
+      .from("orders")
+      .select("*", { count: "exact", head: true })
+      .eq("is_cancelled", false)
+      .in("shopify_fulfillment_status", ["unfulfilled", "partial"]),
+    supabase
+      .from("orders")
+      .select("*", { count: "exact", head: true })
+      .eq("is_cancelled", false)
+      .neq("internal_status", "completed")
+      .neq("shopify_fulfillment_status", "fulfilled")
+      .lt("due_at", nowIso),
+    supabase
+      .from("orders")
+      .select("*", { count: "exact", head: true })
+      .eq("is_cancelled", false)
+      .eq("internal_status", "on_hold"),
+    supabase
+      .from("team_tasks")
+      .select("*", { count: "exact", head: true })
+      .neq("status", "completed"),
+    supabase
+      .from("team_tasks")
+      .select("*", { count: "exact", head: true })
+      .eq("assigned_to", session.user.id)
+      .eq("update_requested", true),
+  ]);
+
+  return {
+    pendingOrders: pendingOrders || 0,
+    unfulfilledOrders: unfulfilledOrders || 0,
+    overdueOrders: overdueOrders || 0,
+    onHoldOrders: onHoldOrders || 0,
+    notifications: updateRequests || 0,
+    pendingTasks: pendingTasks || 0,
+  };
 }

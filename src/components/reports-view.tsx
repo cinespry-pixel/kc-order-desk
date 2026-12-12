@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { motion } from "motion/react";
 import { Download, FileSpreadsheet, Send } from "lucide-react";
 import {
   Bar,
@@ -12,6 +13,13 @@ import {
   YAxis,
 } from "recharts";
 import { useToast } from "@/components/toast-provider";
+import {
+  Button,
+  PageHeader,
+  PageTransition,
+  SectionHeader,
+  SurfaceCard,
+} from "@/components/ui/primitives";
 import { shiftIstDateDays } from "@/lib/timezone";
 import type { DashboardMetrics, UserRole } from "@/lib/types";
 
@@ -32,7 +40,11 @@ export function ReportsView({
   const [dateTo, setDateTo] = useState("");
   const [sending, setSending] = useState(false);
 
-  async function loadPeriod(next: "daily" | "weekly" | "monthly" | "custom", from = dateFrom, to = dateTo) {
+  async function loadPeriod(
+    next: "daily" | "weekly" | "monthly" | "custom",
+    from = dateFrom,
+    to = dateTo
+  ) {
     setPeriod(next);
     const today = initialMetrics.business_date_ist;
     let f = from;
@@ -92,179 +104,191 @@ export function ReportsView({
   if (dateTo) exportQuery.set("dateTo", dateTo);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 border-b border-rule pb-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="editorial-label">Executive &amp; Operational Intelligence</div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight">
-            Reports &amp; Analytics
-          </h1>
-        </div>
+    <PageTransition>
+      <PageHeader
+        eyebrow="Executive & Operational Intelligence"
+        title="Reports & Analytics"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-[10px] border border-rule bg-surface p-0.5 shadow-card">
+              {(["daily", "weekly", "monthly", "custom"] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => loadPeriod(p)}
+                  className={`relative rounded-[8px] px-3 py-1.5 text-[12px] font-medium capitalize transition-colors ${
+                    period === p ? "text-accent-ink" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {period === p && (
+                    <motion.span
+                      layoutId="kc-report-period"
+                      transition={{ type: "spring", stiffness: 450, damping: 34 }}
+                      className="absolute inset-0 rounded-[8px] bg-accent"
+                    />
+                  )}
+                  <span className="relative z-10">{p}</span>
+                </button>
+              ))}
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex border border-rule bg-surface">
-            {(["daily", "weekly", "monthly", "custom"] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => loadPeriod(p)}
-                className={`px-2.5 py-1.5 font-mono text-[11px] uppercase ${
-                  period === p ? "bg-ink text-surface" : "text-muted hover:bg-panel"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-
-          <a
-            href={`/api/reports/export?format=csv&${exportQuery.toString()}`}
-            className="inline-flex h-8 items-center gap-1.5 border border-rule-strong bg-surface px-3 text-[12px] font-medium hover:bg-panel"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>CSV Export</span>
-          </a>
-          <a
-            href={`/api/reports/export?format=xlsx&${exportQuery.toString()}`}
-            className="inline-flex h-8 items-center gap-1.5 border border-rule-strong bg-surface px-3 text-[12px] font-medium hover:bg-panel"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald" />
-            <span>Excel (.xlsx)</span>
-          </a>
-
-          {userRole === "team_lead" && (
-            <button
-              type="button"
-              disabled={sending}
-              onClick={sendWeeklyWhatsApp}
-              className="inline-flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-medium text-accent-ink disabled:opacity-50"
+            <a
+              href={`/api/reports/export?format=csv&${exportQuery.toString()}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-rule-strong bg-surface px-3 text-[13px] font-medium text-ink shadow-sm transition-colors hover:bg-panel"
             >
-              <Send className="h-3.5 w-3.5" />
-              <span>{sending ? "Sending…" : "Send Weekly WhatsApp"}</span>
-            </button>
-          )}
-        </div>
-      </div>
+              <Download className="h-3.5 w-3.5" />
+              <span>CSV Export</span>
+            </a>
+            <a
+              href={`/api/reports/export?format=xlsx&${exportQuery.toString()}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-rule-strong bg-surface px-3 text-[13px] font-medium text-ink shadow-sm transition-colors hover:bg-panel"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald" />
+              <span>Excel (.xlsx)</span>
+            </a>
+
+            {userRole === "team_lead" && (
+              <Button variant="primary" disabled={sending} onClick={sendWeeklyWhatsApp}>
+                <Send className="h-3.5 w-3.5" />
+                <span>{sending ? "Sending…" : "Send Weekly WhatsApp"}</span>
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {period === "custom" && (
-        <div className="flex flex-wrap items-center gap-2 border border-rule bg-surface p-3">
+        <SurfaceCard padding="sm" className="flex flex-wrap items-center gap-2.5">
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="h-8 border border-rule-strong bg-canvas px-2 font-mono text-[12px]"
+            className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-3 text-[12.5px]"
           />
-          <span className="text-[12px] text-muted">to</span>
+          <span className="text-[12.5px] text-muted">to</span>
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="h-8 border border-rule-strong bg-canvas px-2 font-mono text-[12px]"
+            className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-3 text-[12.5px]"
           />
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={() => loadPeriod("custom", dateFrom, dateTo)}
-            className="h-8 bg-ink px-3 font-mono text-[11px] uppercase text-surface"
           >
             Apply Range
-          </button>
-        </div>
+          </Button>
+        </SurfaceCard>
       )}
 
-      {/* Charts Grid */}
+      {/* Analytics Split */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <section className="border border-rule bg-surface p-4 lg:col-span-7">
-          <div className="mb-3 border-b border-rule pb-2">
-            <div className="editorial-label">Staff-Wise Comparison</div>
-            <h2 className="text-[14px] font-semibold">
-              Completed vs. Remaining Workload
-            </h2>
+        <SurfaceCard padding="none" className="lg:col-span-7">
+          <SectionHeader
+            title="Completed vs. Remaining Workload"
+            subtitle="Staff-wise throughput comparison"
+          />
+          <div className="p-5">
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={metrics.staff_performance}>
+                  <CartesianGrid stroke="var(--border-rule)" vertical={false} />
+                  <XAxis
+                    dataKey="full_name"
+                    tick={{ fill: "var(--text-muted)", fontSize: 12 }}
+                    axisLine={{ stroke: "var(--border-rule)" }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: "var(--text-muted)", fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={30}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--bg-surface)",
+                      border: "1px solid var(--border-rule)",
+                      borderRadius: "12px",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Bar
+                    dataKey="completed_count"
+                    name="Completed"
+                    fill="var(--status-emerald)"
+                    radius={[4, 4, 0, 0]}
+                    barSize={24}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="remaining_count"
+                    name="Remaining"
+                    fill="var(--status-amber)"
+                    radius={[4, 4, 0, 0]}
+                    barSize={24}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-          <div className="h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={metrics.staff_performance}>
-                <CartesianGrid stroke="var(--border-rule)" vertical={false} />
-                <XAxis
-                  dataKey="full_name"
-                  tick={{ fill: "var(--text-muted)", fontSize: 11 }}
-                  axisLine={{ stroke: "var(--border-strong)" }}
-                  tickLine={false}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  tick={{ fill: "var(--text-muted)", fontSize: 11, fontFamily: "var(--font-mono)" }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={28}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "var(--bg-surface)",
-                    border: "1px solid var(--border-strong)",
-                    borderRadius: "0px",
-                    fontSize: "12px",
-                  }}
-                />
-                <Bar dataKey="completed_count" name="Completed" fill="var(--status-emerald)" barSize={22} isAnimationActive={false} />
-                <Bar dataKey="remaining_count" name="Remaining" fill="var(--status-amber)" barSize={22} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
+        </SurfaceCard>
 
-        {/* Dynamic Report Preview */}
-        <section className="border border-rule bg-surface p-4 lg:col-span-5">
-          <div className="mb-3 border-b border-rule pb-2">
-            <div className="editorial-label">Live Database Synthesis</div>
-            <h2 className="text-[14px] font-semibold">
-              WhatsApp Management Report Preview
-            </h2>
+        <SurfaceCard padding="none" className="lg:col-span-5">
+          <SectionHeader
+            title="WhatsApp Management Report Preview"
+            subtitle="Live synthesis from database records"
+          />
+          <div className="p-5">
+            <pre className="whitespace-pre-wrap rounded-[12px] border border-rule bg-canvas p-4 font-sans text-[12.5px] leading-relaxed text-ink">
+              {preview}
+            </pre>
           </div>
-          <pre className="whitespace-pre-wrap border border-rule bg-canvas p-3 font-mono text-[11px] leading-relaxed text-ink">
-            {preview}
-          </pre>
-        </section>
+        </SurfaceCard>
       </div>
 
       {/* Staff Productivity Table */}
-      <section className="border border-rule bg-surface">
-        <div className="border-b border-rule bg-panel px-4 py-2.5">
-          <div className="editorial-label">Metric Integrity: Zero Double-Counting</div>
-          <h2 className="text-[14px] font-semibold">
-            Staff Productivity &amp; SLA Summary
-          </h2>
-        </div>
+      <SurfaceCard padding="none" className="overflow-hidden">
+        <SectionHeader
+          title="Staff Productivity & SLA Summary"
+          subtitle="Zero double-counting across internal completions and Shopify dispatches"
+        />
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
-                <th className="px-3 py-2">Staff</th>
-                <th className="px-3 py-2 text-right">Target</th>
-                <th className="px-3 py-2 text-right">Assigned</th>
-                <th className="px-3 py-2 text-right">Completed</th>
-                <th className="px-3 py-2 text-right">Remaining</th>
-                <th className="px-3 py-2 text-right">Overdue</th>
-                <th className="px-3 py-2 text-right">Completion %</th>
-                <th className="px-3 py-2 text-right">Avg Processing</th>
+              <tr className="border-b border-rule bg-panel/60 text-[12px] font-medium text-muted">
+                <th className="px-4 py-2.5">Staff</th>
+                <th className="px-4 py-2.5 text-right">Target</th>
+                <th className="px-4 py-2.5 text-right">Desk Total</th>
+                <th className="px-4 py-2.5 text-right">Completed</th>
+                <th className="px-4 py-2.5 text-right">Remaining</th>
+                <th className="px-4 py-2.5 text-right">Overdue</th>
+                <th className="px-4 py-2.5 text-right">Completion %</th>
+                <th className="px-4 py-2.5 text-right">Avg Processing</th>
               </tr>
             </thead>
             <tbody>
               {metrics.staff_performance.map((s) => (
-                <tr key={s.staff_id} className="hover:bg-panel/50">
-                  <td className="ledger-cell font-medium">{s.full_name}</td>
-                  <td className="ledger-cell text-right font-mono tabular-nums">{s.daily_target}</td>
-                  <td className="ledger-cell text-right font-mono tabular-nums">{s.assigned_total}</td>
-                  <td className="ledger-cell text-right font-mono tabular-nums text-emerald font-semibold">
+                <tr key={s.staff_id} className="transition-colors hover:bg-panel/45">
+                  <td className="ledger-cell font-medium text-ink">{s.full_name}</td>
+                  <td className="ledger-cell text-right tabular-nums text-muted">
+                    {s.daily_target}
+                  </td>
+                  <td className="ledger-cell text-right tabular-nums">{s.assigned_total}</td>
+                  <td className="ledger-cell text-right font-semibold tabular-nums text-emerald">
                     {s.completed_count}
                   </td>
-                  <td className="ledger-cell text-right font-mono tabular-nums">{s.remaining_count}</td>
-                  <td className="ledger-cell text-right font-mono tabular-nums text-crimson">
+                  <td className="ledger-cell text-right tabular-nums">{s.remaining_count}</td>
+                  <td className="ledger-cell text-right tabular-nums text-crimson">
                     {s.overdue_count}
                   </td>
-                  <td className="ledger-cell text-right font-mono tabular-nums font-semibold">
+                  <td className="ledger-cell text-right font-semibold tabular-nums">
                     {s.completion_pct}%
                   </td>
-                  <td className="ledger-cell text-right font-mono tabular-nums text-muted">
+                  <td className="ledger-cell text-right tabular-nums text-muted">
                     {s.avg_processing_hours}h
                   </td>
                 </tr>
@@ -272,7 +296,7 @@ export function ReportsView({
             </tbody>
           </table>
         </div>
-      </section>
-    </div>
+      </SurfaceCard>
+    </PageTransition>
   );
 }

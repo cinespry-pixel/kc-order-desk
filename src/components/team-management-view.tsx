@@ -5,6 +5,13 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { KeyRound, UserPlus, X } from "lucide-react";
 import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useToast } from "@/components/toast-provider";
+import {
+  Button,
+  PageHeader,
+  PageTransition,
+  SurfaceCard,
+  UserAvatar,
+} from "@/components/ui/primitives";
 import { ROLE_LABELS } from "@/lib/rbac";
 import type { Profile, StaffMember, UserRole } from "@/lib/types";
 
@@ -101,96 +108,99 @@ export function TeamManagementView({
   }
 
   return (
-    <div className="space-y-5">
+    <PageTransition>
       <ReadOnlyBanner userRole={userRole} isDevFixture={isDevFixture} />
-      <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="editorial-label">Access Governance &amp; Targets</div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight">
-            Team Management ({profiles.length})
-          </h1>
-        </div>
 
-        {isLead && (
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-medium text-accent-ink"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            <span>Provision Account</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        eyebrow="Access Governance & Targets"
+        title={`Team Management (${profiles.length})`}
+        actions={
+          isLead && (
+            <Button variant="primary" onClick={() => setCreateOpen(true)}>
+              <UserPlus className="h-4 w-4" />
+              <span>Provision Account</span>
+            </Button>
+          )
+        }
+      />
 
-      {/* Directory Table */}
-      <div className="overflow-x-auto border border-rule bg-surface">
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
-              <th className="px-3 py-2">Member</th>
-              <th className="px-3 py-2">Role</th>
-              <th className="px-3 py-2">Phone (E.164)</th>
-              <th className="px-3 py-2">Account</th>
-              <th className="px-3 py-2">Staff Availability</th>
-              <th className="px-3 py-2">Daily Target</th>
-              {isLead && <th className="px-3 py-2 text-right">Actions</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {profiles.map((p) => {
-              const sm = staff.find((s) => s.id === p.id);
-              return (
-                <tr key={p.id} className="hover:bg-panel/50">
-                  <td className="ledger-cell">
-                    <div className="font-medium text-ink">{p.full_name}</div>
-                    <div className="font-mono text-[11px] text-muted">{p.email}</div>
-                  </td>
-                  <td className="ledger-cell font-mono text-[11px]">
-                    {p.job_title || ROLE_LABELS[p.role_id]}
-                    {sm ? ` · ${sm.staff_code}` : ""}
-                  </td>
-                  <td className="ledger-cell font-mono text-[12px] text-muted">
-                    {p.phone_e164 || "—"}
-                  </td>
-                  <td className="ledger-cell">
-                    <span
-                      className={`inline-flex border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
-                        p.is_active
-                          ? "border-emerald/40 bg-emerald-soft text-emerald"
-                          : "border-crimson/40 bg-crimson-soft text-crimson"
-                      }`}
-                    >
-                      {p.is_active ? "Active" : "Deactivated"}
-                    </span>
-                  </td>
-                  <td className="ledger-cell">
-                    {sm ? (
-                      <button
-                        type="button"
-                        disabled={!isLead}
-                        onClick={() =>
-                          updateMember(
-                            p.id,
-                            { is_available: !sm.is_available },
-                            `Availability updated for ${p.full_name}`
-                          )
-                        }
-                        className={`border px-2 py-0.5 font-mono text-[10px] uppercase ${
-                          sm.is_available
-                            ? "border-emerald/40 bg-emerald-soft text-emerald"
-                            : "border-amber/40 bg-amber-soft text-amber"
-                        } disabled:cursor-default`}
+      <SurfaceCard padding="none" className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-rule bg-panel/60 text-[12px] font-medium text-muted">
+                <th className="px-4 py-2.5">Member</th>
+                <th className="px-4 py-2.5">Role</th>
+                <th className="px-4 py-2.5">Phone (E.164)</th>
+                <th className="px-4 py-2.5">Account</th>
+                <th className="px-4 py-2.5">Staff Availability</th>
+                <th className="px-4 py-2.5">Daily Target</th>
+                {isLead && <th className="px-4 py-2.5 text-right">Actions</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {profiles.map((p) => {
+                const sm = staff.find((s) => s.id === p.id);
+                return (
+                  <tr key={p.id} className="transition-colors hover:bg-panel/45">
+                    <td className="ledger-cell">
+                      <div className="flex items-center gap-2.5">
+                        <UserAvatar
+                          name={p.full_name}
+                          initials={p.avatar_initials}
+                          size="sm"
+                          online={p.is_active}
+                        />
+                        <div>
+                          <div className="font-medium text-ink">{p.full_name}</div>
+                          <div className="text-[11.5px] text-muted">{p.email}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="ledger-cell text-[12.5px]">
+                      {p.job_title || ROLE_LABELS[p.role_id]}
+                      {sm ? ` · ${sm.staff_code}` : ""}
+                    </td>
+                    <td className="ledger-cell text-[12.5px] tabular-nums text-muted">
+                      {p.phone_e164 || "—"}
+                    </td>
+                    <td className="ledger-cell">
+                      <span
+                        className={`inline-flex rounded-[8px] px-2 py-0.5 text-[11px] font-medium ${
+                          p.is_active
+                            ? "bg-emerald-soft text-emerald"
+                            : "bg-crimson-soft text-crimson"
+                        }`}
                       >
-                        {sm.is_available ? "Available" : "Paused"}
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-subtle">N/A</span>
-                    )}
-                  </td>
-                  <td className="ledger-cell">
-                    {sm ? (
-                      <div className="flex items-center gap-1.5">
+                        {p.is_active ? "Active" : "Deactivated"}
+                      </span>
+                    </td>
+                    <td className="ledger-cell">
+                      {sm ? (
+                        <button
+                          type="button"
+                          disabled={!isLead}
+                          onClick={() =>
+                            updateMember(
+                              p.id,
+                              { is_available: !sm.is_available },
+                              `Availability updated for ${p.full_name}`
+                            )
+                          }
+                          className={`rounded-[8px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            sm.is_available
+                              ? "bg-emerald-soft text-emerald"
+                              : "bg-amber-soft text-amber"
+                          } disabled:cursor-default`}
+                        >
+                          {sm.is_available ? "Available" : "Paused"}
+                        </button>
+                      ) : (
+                        <span className="text-[12px] text-subtle">N/A</span>
+                      )}
+                    </td>
+                    <td className="ledger-cell">
+                      {sm ? (
                         <input
                           type="number"
                           min={1}
@@ -204,104 +214,102 @@ export function TeamManagementView({
                             }
                           }}
                           aria-label={`Daily target for ${p.full_name}`}
-                          className="h-7 w-16 border border-rule-strong bg-canvas px-2 font-mono text-[12px] tabular-nums disabled:opacity-60"
+                          className="h-8 w-20 rounded-[8px] border border-rule-strong bg-canvas px-2.5 text-[12.5px] tabular-nums disabled:opacity-60"
                         />
-                      </div>
-                    ) : (
-                      <span className="text-[11px] text-subtle">—</span>
-                    )}
-                  </td>
-                  {isLead && (
-                    <td className="ledger-cell text-right space-x-1.5 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateMember(
-                            p.id,
-                            { action: "reset_password" },
-                            `Password reset sent for ${p.email}`
-                          )
-                        }
-                        className="inline-flex h-7 items-center gap-1 border border-rule-strong bg-canvas px-2 text-[11px] hover:bg-panel"
-                      >
-                        <KeyRound className="h-3 w-3" />
-                        Reset
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateMember(
-                            p.id,
-                            { is_active: !p.is_active },
-                            `${p.full_name} ${p.is_active ? "deactivated" : "activated"}`
-                          )
-                        }
-                        className={`inline-flex h-7 items-center border px-2 text-[11px] ${
-                          p.is_active
-                            ? "border-crimson/40 text-crimson hover:bg-crimson-soft"
-                            : "border-emerald/40 text-emerald hover:bg-emerald-soft"
-                        }`}
-                      >
-                        {p.is_active ? "Deactivate" : "Activate"}
-                      </button>
+                      ) : (
+                        <span className="text-[12px] text-subtle">—</span>
+                      )}
                     </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                    {isLead && (
+                      <td className="ledger-cell space-x-1.5 text-right whitespace-nowrap">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            updateMember(
+                              p.id,
+                              { action: "reset_password" },
+                              `Password reset sent for ${p.email}`
+                            )
+                          }
+                        >
+                          <KeyRound className="h-3 w-3" />
+                          Reset
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={p.is_active ? "danger" : "secondary"}
+                          onClick={() =>
+                            updateMember(
+                              p.id,
+                              { is_active: !p.is_active },
+                              `${p.full_name} ${p.is_active ? "deactivated" : "activated"}`
+                            )
+                          }
+                        >
+                          {p.is_active ? "Deactivate" : "Activate"}
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </SurfaceCard>
 
       {/* Provision Account Modal */}
       <Dialog.Root open={createOpen} onOpenChange={setCreateOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/40" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 border border-rule-strong bg-surface p-5 text-ink">
-            <div className="flex items-center justify-between border-b border-rule pb-2.5">
-              <Dialog.Title className="text-[15px] font-semibold">
+          <Dialog.Overlay className="fixed inset-0 z-50 kc-scrim" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-[20px] border border-rule bg-surface p-6 text-ink shadow-modal animate-kc-pop-in">
+            <div className="flex items-center justify-between border-b border-rule pb-3">
+              <Dialog.Title className="text-[16px] font-semibold">
                 Provision Internal Account
               </Dialog.Title>
-              <Dialog.Close className="text-muted hover:text-ink">
+              <Dialog.Close className="rounded-[8px] p-1 text-muted hover:bg-panel hover:text-ink">
                 <X className="h-4 w-4" />
               </Dialog.Close>
             </div>
-            <form onSubmit={handleProvision} className="mt-4 space-y-3">
+            <form onSubmit={handleProvision} className="mt-4 space-y-3.5">
               <div>
-                <label className="editorial-label block mb-1">Full Name</label>
+                <label className="mb-1 block text-[12px] font-medium text-ink">Full Name</label>
                 <input
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="h-9 w-full border border-rule-strong bg-canvas px-2.5 text-[13px]"
+                  className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px]"
                 />
               </div>
               <div>
-                <label className="editorial-label block mb-1">Company Email</label>
+                <label className="mb-1 block text-[12px] font-medium text-ink">Company Email</label>
                 <input
                   required
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="h-9 w-full border border-rule-strong bg-canvas px-2.5 text-[13px]"
+                  className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px]"
                 />
               </div>
               <div>
-                <label className="editorial-label block mb-1">WhatsApp Phone (E.164)</label>
+                <label className="mb-1 block text-[12px] font-medium text-ink">
+                  WhatsApp Phone (E.164)
+                </label>
                 <input
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+919840010099"
-                  className="h-9 w-full border border-rule-strong bg-canvas px-2.5 font-mono text-[13px]"
+                  className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="editorial-label block mb-1">Role</label>
+                  <label className="mb-1 block text-[12px] font-medium text-ink">Role</label>
                   <select
                     value={roleId}
                     onChange={(e) => setRoleId(e.target.value as UserRole)}
-                    className="h-9 w-full border border-rule-strong bg-canvas px-2 text-[13px]"
+                    className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[13px]"
                   >
                     <option value="staff">Order Processing</option>
                     <option value="creative_staff">Creative Team (Video/Camera)</option>
@@ -312,34 +320,32 @@ export function TeamManagementView({
                 </div>
                 {roleId === "staff" && (
                   <div>
-                    <label className="editorial-label block mb-1">Daily Target</label>
+                    <label className="mb-1 block text-[12px] font-medium text-ink">
+                      Daily Target
+                    </label>
                     <input
                       type="number"
                       min={1}
                       max={500}
                       value={dailyTarget}
                       onChange={(e) => setDailyTarget(Number(e.target.value))}
-                      className="h-9 w-full border border-rule-strong bg-canvas px-2.5 font-mono text-[13px]"
+                      className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13px] tabular-nums"
                     />
                   </div>
                 )}
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <Dialog.Close className="h-8 border border-rule-strong px-3 text-[12px]">
-                  Cancel
+                <Dialog.Close asChild>
+                  <Button variant="secondary">Cancel</Button>
                 </Dialog.Close>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="h-8 bg-accent px-4 text-[12px] font-medium text-accent-ink disabled:opacity-50"
-                >
+                <Button type="submit" variant="primary" disabled={saving}>
                   {saving ? "Provisioning…" : "Create Account"}
-                </button>
+                </Button>
               </div>
             </form>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-    </div>
+    </PageTransition>
   );
 }

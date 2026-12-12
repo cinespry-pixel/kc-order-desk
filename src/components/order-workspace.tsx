@@ -3,8 +3,11 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { motion } from "motion/react";
 import {
   ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
   Columns3,
   List,
   Package,
@@ -23,6 +26,7 @@ import {
   PriorityTag,
 } from "@/components/status-badge";
 import { useToast } from "@/components/toast-provider";
+import { Button, PageHeader, PageTransition, SurfaceCard } from "@/components/ui/primitives";
 import { formatIstDateTime, formatPendingDuration, isOrderOverdue } from "@/lib/timezone";
 import type {
   HoldReasonCode,
@@ -50,6 +54,8 @@ const KANBAN_LANES: Array<{ status: InternalOrderStatus; title: string }> = [
   { status: "on_hold", title: "On Hold" },
   { status: "completed", title: "Completed" },
 ];
+
+const PAGE_SIZE = 25;
 
 export function OrderWorkspace({
   title,
@@ -81,6 +87,7 @@ export function OrderWorkspace({
   const [paymentChip, setPaymentChip] = useState<"all" | "paid" | "pending">("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "value_desc" | "priority">("newest");
+  const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
 
@@ -178,6 +185,13 @@ export function OrderWorkspace({
       });
   }, [orders, search, statusFilter, paymentChip, priorityFilter, sortBy]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginated = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
+  );
+
   function toggleSelect(id: string) {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -185,10 +199,10 @@ export function OrderWorkspace({
   }
 
   function toggleAll() {
-    if (selectedIds.length === filtered.length) {
+    if (selectedIds.length === paginated.length && paginated.length > 0) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(filtered.map((o) => o.id));
+      setSelectedIds(paginated.map((o) => o.id));
     }
   }
 
@@ -226,74 +240,75 @@ export function OrderWorkspace({
   }
 
   return (
-    <div className="space-y-4 animate-kc-fade-up">
-      {/* Header + View Mode Controls */}
-      <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="editorial-label">{subtitle}</span>
-            <span className="inline-flex items-center gap-1 border border-accent/30 bg-accent-soft px-2 py-0.5 font-mono text-[10px] text-accent">
-              <Users className="h-3 w-3" />
-              Shared Desk: Sasi · Nithiya · Kumutha
-            </span>
-          </div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">
-            {title}{" "}
-            <span className="font-mono text-sm font-normal text-muted tabular-nums">
+    <PageTransition>
+      <PageHeader
+        eyebrow={subtitle}
+        title={
+          <span className="inline-flex items-baseline gap-2">
+            <span>{title}</span>
+            <span className="text-[14px] font-medium text-muted tabular-nums">
               ({filtered.length})
             </span>
-          </h1>
-        </div>
+          </span>
+        }
+        badge={
+          <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent">
+            <Users className="h-3.5 w-3.5" />
+            Shared Desk: Sasi · Nithiya · Kumutha
+          </span>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={reloadOrders} disabled={reloading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${reloading ? "animate-spin text-accent" : ""}`} />
+              <span className="hidden sm:inline">Refresh</span>
+            </Button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={reloadOrders}
-            disabled={reloading}
-            className="inline-flex h-8 items-center gap-1.5 border border-rule-strong bg-surface px-2.5 text-[12px] font-medium text-ink transition-all duration-150 hover:border-accent hover:bg-panel active:scale-[0.98]"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${reloading ? "animate-spin text-accent" : ""}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-
-          <div className="flex border border-rule-strong bg-surface" role="group" aria-label="View mode">
-            <button
-              type="button"
-              onClick={() => setViewMode("table")}
-              className={`inline-flex h-8 items-center gap-1 px-2.5 font-mono text-[11px] uppercase transition-colors duration-150 ${
-                viewMode === "table" ? "bg-accent text-accent-ink font-semibold" : "text-muted hover:bg-panel"
-              }`}
+            <div
+              className="flex items-center rounded-[10px] border border-rule bg-surface p-0.5 shadow-card"
+              role="group"
+              aria-label="View mode"
             >
-              <Table2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Table</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("kanban")}
-              className={`inline-flex h-8 items-center gap-1 px-2.5 font-mono text-[11px] uppercase transition-colors duration-150 ${
-                viewMode === "kanban" ? "bg-accent text-accent-ink font-semibold" : "text-muted hover:bg-panel"
-              }`}
-            >
-              <Columns3 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Board</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("list")}
-              className={`inline-flex h-8 items-center gap-1 px-2.5 font-mono text-[11px] uppercase transition-colors duration-150 ${
-                viewMode === "list" ? "bg-accent text-accent-ink font-semibold" : "text-muted hover:bg-panel"
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Cards</span>
-            </button>
+              {(
+                [
+                  { id: "table", label: "Table", icon: Table2 },
+                  { id: "kanban", label: "Board", icon: Columns3 },
+                  { id: "list", label: "Cards", icon: List },
+                ] as const
+              ).map((vm) => {
+                const Icon = vm.icon;
+                const active = viewMode === vm.id;
+                return (
+                  <button
+                    key={vm.id}
+                    type="button"
+                    onClick={() => setViewMode(vm.id)}
+                    className={`relative inline-flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12px] font-medium transition-colors ${
+                      active ? "text-accent-ink" : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="kc-order-viewmode"
+                        transition={{ type: "spring", stiffness: 450, damping: 34 }}
+                        className="absolute inset-0 rounded-[8px] bg-accent"
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center gap-1.5">
+                      <Icon className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">{vm.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
-      {/* Shopify-style View Tabs + Summary Strip */}
-      <div className="border border-rule bg-surface">
-        <div className="flex items-center justify-between gap-2 overflow-x-auto border-b border-rule px-2">
+      {/* Shopify Tabs + Summary Metric Strip */}
+      <SurfaceCard padding="none" className="overflow-hidden">
+        <div className="flex items-center justify-between gap-2 overflow-x-auto border-b border-rule px-3">
           <nav className="flex items-center gap-1" aria-label="Order Views">
             {ORDER_TABS.map((tab) => {
               const active = pathname === tab.href;
@@ -301,82 +316,90 @@ export function OrderWorkspace({
                 <Link
                   key={tab.href}
                   href={tab.href}
-                  className={`relative shrink-0 px-3 py-2.5 text-[12px] font-medium transition-colors duration-150 ${
+                  className={`relative shrink-0 px-3.5 py-3 text-[13px] font-medium transition-colors ${
                     active ? "text-accent font-semibold" : "text-muted hover:text-ink"
                   }`}
                 >
                   {tab.label}
                   {active && (
-                    <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-accent" />
+                    <motion.span
+                      layoutId="kc-order-tab"
+                      transition={{ type: "spring", stiffness: 450, damping: 34 }}
+                      className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-accent"
+                    />
                   )}
                 </Link>
               );
             })}
           </nav>
-          <span className="hidden lg:inline-block pr-2 font-mono text-[10px] uppercase tracking-[0.08em] text-subtle">
-            Sorted Newest First
+          <span className="hidden lg:inline-block pr-2 text-[12px] text-muted">
+            Sorted newest first
           </span>
         </div>
 
-        {/* Summary Metrics Strip */}
         <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-rule sm:grid-cols-5">
-          <div className="px-3.5 py-2.5">
-            <div className="editorial-label">Orders Shown</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+          <div className="px-4 py-3">
+            <div className="text-[12px] text-muted">Orders shown</div>
+            <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-ink">
               {summary.total}
             </div>
           </div>
-          <div className="px-3.5 py-2.5">
-            <div className="editorial-label">Unfulfilled</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-amber">
+          <div className="px-4 py-3">
+            <div className="text-[12px] text-muted">Unfulfilled</div>
+            <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-amber">
               {summary.unfulfilledCount}
             </div>
           </div>
-          <div className="px-3.5 py-2.5">
-            <div className="editorial-label">In Processing</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-steel">
+          <div className="px-4 py-3">
+            <div className="text-[12px] text-muted">In processing</div>
+            <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-steel">
               {summary.processingCount}
             </div>
           </div>
-          <div className="px-3.5 py-2.5">
-            <div className="editorial-label">Ready Dispatch</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-accent">
+          <div className="px-4 py-3">
+            <div className="text-[12px] text-muted">Ready dispatch</div>
+            <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-accent">
               {summary.readyCount}
             </div>
           </div>
-          <div className="px-3.5 py-2.5 col-span-2 sm:col-span-1">
-            <div className="editorial-label">Gross Value</div>
-            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-ink">
+          <div className="px-4 py-3 col-span-2 sm:col-span-1">
+            <div className="text-[12px] text-muted">Gross value</div>
+            <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-ink">
               ₹{summary.totalValue.toLocaleString("en-IN")}
             </div>
           </div>
         </div>
-      </div>
+      </SurfaceCard>
 
-      {/* Shopify Filter Toolbar */}
-      <div className="flex flex-col gap-2 border border-rule bg-surface p-2.5 lg:flex-row lg:items-center">
+      {/* Search & Filter Toolbar */}
+      <SurfaceCard padding="sm" className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by #KC order, customer, phone, SKU…"
-            className="h-8 w-full border border-rule-strong bg-canvas pl-8 pr-7 text-[12px] outline-none transition-colors focus:border-accent"
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search order #KC, customer, phone, or SKU…"
+            className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas pl-9 pr-8 text-[13px] text-ink outline-none transition-colors focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/15"
           />
           {search && (
             <button
               type="button"
-              onClick={() => setSearch("")}
+              onClick={() => {
+                setSearch("");
+                setPage(1);
+              }}
               aria-label="Clear search"
-              className="absolute right-2 top-2 text-muted hover:text-ink"
+              className="absolute right-2.5 top-2.5 text-muted hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
 
-        {/* Quick Payment Chips */}
-        <div className="flex items-center border border-rule bg-canvas p-0.5 shrink-0">
+        <div className="flex items-center rounded-[10px] border border-rule bg-canvas p-0.5 shrink-0">
           {(
             [
               { key: "all", label: "All Pay" },
@@ -387,10 +410,13 @@ export function OrderWorkspace({
             <button
               key={chip.key}
               type="button"
-              onClick={() => setPaymentChip(chip.key)}
-              className={`px-2.5 py-1 font-mono text-[10px] uppercase transition-colors ${
+              onClick={() => {
+                setPaymentChip(chip.key);
+                setPage(1);
+              }}
+              className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
                 paymentChip === chip.key
-                  ? "bg-ink text-surface font-semibold"
+                  ? "bg-surface text-ink shadow-card"
                   : "text-muted hover:text-ink"
               }`}
             >
@@ -399,12 +425,15 @@ export function OrderWorkspace({
           ))}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 shrink-0">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 shrink-0">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             aria-label="Filter internal status"
-            className="h-8 border border-rule-strong bg-canvas px-2 text-[12px] outline-none focus:border-accent"
+            className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
           >
             <option value="all">All Stages</option>
             {KANBAN_LANES.map((l) => (
@@ -416,9 +445,12 @@ export function OrderWorkspace({
 
           <select
             value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
+            onChange={(e) => {
+              setPriorityFilter(e.target.value);
+              setPage(1);
+            }}
             aria-label="Filter priority"
-            className="h-8 border border-rule-strong bg-canvas px-2 text-[12px] outline-none focus:border-accent"
+            className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
           >
             <option value="all">All Priorities</option>
             <option value="urgent">Urgent</option>
@@ -427,13 +459,13 @@ export function OrderWorkspace({
             <option value="low">Low</option>
           </select>
 
-          <div className="flex items-center gap-1 border border-rule-strong bg-canvas px-2">
+          <div className="flex items-center gap-1.5 rounded-[10px] border border-rule-strong bg-canvas px-2.5">
             <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted" />
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               aria-label="Sort orders"
-              className="h-8 w-full bg-transparent text-[12px] outline-none"
+              className="h-9 w-full bg-transparent text-[12px] outline-none"
             >
               <option value="newest">Newest First</option>
               <option value="oldest">Oldest First</option>
@@ -442,19 +474,19 @@ export function OrderWorkspace({
             </select>
           </div>
         </div>
-      </div>
+      </SurfaceCard>
 
-      {/* Bulk Stage Bar (Team Lead only — no staff assignment controls) */}
+      {/* Bulk Stage Toolbar */}
       {userRole === "team_lead" && selectedIds.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border border-accent bg-accent-soft px-3 py-2 text-[12px] animate-kc-pop-in">
-          <span className="font-mono font-semibold text-accent">
+        <div className="flex flex-wrap items-center gap-2.5 rounded-[14px] border border-accent/30 bg-accent-soft px-4 py-2.5 text-[13px] animate-kc-pop-in">
+          <span className="font-semibold text-accent tabular-nums">
             {selectedIds.length} selected
           </span>
-          <span className="text-muted">· Update shared desk stage:</span>
+          <span className="text-muted">Update shared desk stage:</span>
           <select
             value={bulkStatus}
             onChange={(e) => setBulkStatus(e.target.value as InternalOrderStatus)}
-            className="h-7 border border-rule-strong bg-surface px-2 text-[12px]"
+            className="h-8 rounded-[8px] border border-rule-strong bg-surface px-2.5 text-[12px]"
           >
             <option value="">Choose stage…</option>
             {KANBAN_LANES.map((l) => (
@@ -467,7 +499,7 @@ export function OrderWorkspace({
             <select
               value={bulkHoldReason}
               onChange={(e) => setBulkHoldReason(e.target.value as HoldReasonCode)}
-              className="h-7 border border-crimson bg-surface px-2 text-[12px]"
+              className="h-8 rounded-[8px] border border-crimson/40 bg-surface px-2.5 text-[12px]"
             >
               <option value="">Hold reason…</option>
               {pendingReasons.map((r) => (
@@ -477,34 +509,33 @@ export function OrderWorkspace({
               ))}
             </select>
           )}
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="primary"
             onClick={handleBulkStatus}
             disabled={!bulkStatus || bulkRunning}
-            className="h-7 bg-accent px-3 text-[11px] font-medium text-accent-ink transition-opacity disabled:opacity-40"
           >
             Apply Stage
-          </button>
+          </Button>
           <button
             type="button"
             onClick={() => setSelectedIds([])}
-            className="ml-auto font-mono text-[10px] uppercase text-muted hover:text-ink"
+            className="ml-auto text-[12px] font-medium text-muted hover:text-ink"
           >
             Clear
           </button>
         </div>
       )}
 
-      {/* Empty State */}
+      {/* Orders Display */}
       {filtered.length === 0 ? (
         <EmptyState
           icon={Package}
           title="No matching orders"
-          description="Try clearing search filters or triggering a manual Shopify sync."
+          description="Try clearing your search filters or running a manual Shopify sync."
         />
       ) : viewMode === "kanban" ? (
-        /* Kanban Board View */
-        <div className="flex gap-3 overflow-x-auto pb-2">
+        <div className="flex gap-3.5 overflow-x-auto pb-2">
           {KANBAN_LANES.map((lane) => {
             const laneOrders = filtered.filter((o) =>
               lane.status === "unassigned"
@@ -514,38 +545,36 @@ export function OrderWorkspace({
             return (
               <div
                 key={lane.status}
-                className="flex w-[272px] shrink-0 flex-col border border-rule bg-surface"
+                className="flex w-[280px] shrink-0 flex-col rounded-[14px] border border-rule bg-surface shadow-card"
               >
-                <div className="flex items-center justify-between border-b border-rule bg-panel px-3 py-2">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em]">
-                    {lane.title}
-                  </span>
-                  <span className="border border-rule bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink tabular-nums">
+                <div className="flex items-center justify-between border-b border-rule px-3.5 py-2.5">
+                  <span className="text-[13px] font-semibold text-ink">{lane.title}</span>
+                  <span className="rounded-full bg-panel px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums">
                     {laneOrders.length}
                   </span>
                 </div>
-                <div className="max-h-[65vh] space-y-2 overflow-y-auto p-2">
+                <div className="max-h-[65vh] space-y-2 overflow-y-auto p-2.5">
                   {laneOrders.map((o) => (
                     <button
                       key={o.id}
                       type="button"
                       onClick={() => setDrawerOrderId(o.id)}
-                      className="w-full border border-rule bg-canvas p-2.5 text-left transition-all duration-150 hover:border-accent hover:bg-surface active:scale-[0.99]"
+                      className="w-full rounded-[12px] border border-rule bg-canvas p-3 text-left transition-all duration-150 hover:border-accent/40 hover:bg-surface active:scale-[0.99]"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-[12px] font-semibold text-accent">
+                        <span className="text-[13px] font-semibold text-accent tabular-nums">
                           {o.shopify_order_number}
                         </span>
                         <PriorityTag priority={o.priority} />
                       </div>
-                      <div className="mt-1 truncate text-[12px] font-medium text-ink">
+                      <div className="mt-1 truncate text-[13px] font-medium text-ink">
                         {o.customer_name}
                       </div>
-                      <div className="mt-1 truncate text-[11px] text-muted">
+                      <div className="mt-0.5 truncate text-[12px] text-muted">
                         {o.items[0]?.product_title || "No line items"}
                       </div>
-                      <div className="mt-2 flex items-center justify-between border-t border-rule pt-1.5 font-mono text-[10px] text-muted">
-                        <span>
+                      <div className="mt-2.5 flex items-center justify-between border-t border-rule pt-2 text-[11px] text-muted tabular-nums">
+                        <span className="font-medium text-ink">
                           {o.currency} {o.total_amount.toLocaleString("en-IN")}
                         </span>
                         <span>{formatPendingDuration(o.shopify_created_at)}</span>
@@ -553,9 +582,7 @@ export function OrderWorkspace({
                     </button>
                   ))}
                   {laneOrders.length === 0 && (
-                    <div className="py-6 text-center font-mono text-[11px] text-subtle">
-                      Empty
-                    </div>
+                    <div className="py-8 text-center text-[12px] text-subtle">Empty lane</div>
                   )}
                 </div>
               </div>
@@ -563,208 +590,245 @@ export function OrderWorkspace({
           })}
         </div>
       ) : viewMode === "list" ? (
-        /* Card Grid View */
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((o) => (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {paginated.map((o) => (
             <div
               key={o.id}
               onClick={() => setDrawerOrderId(o.id)}
-              className="cursor-pointer border border-rule bg-surface p-3.5 transition-all duration-150 hover:border-accent hover:bg-panel/30 active:scale-[0.99]"
+              className="cursor-pointer rounded-[14px] border border-rule bg-surface p-4 shadow-card transition-all duration-150 hover:border-accent/40 hover:shadow-elevated active:scale-[0.99]"
             >
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[13px] font-semibold text-accent">
+                <span className="text-[14px] font-semibold text-accent tabular-nums">
                   {o.shopify_order_number}
                 </span>
                 <InternalStatusBadge status={o.internal_status} />
               </div>
-              <div className="mt-1.5 flex items-center justify-between text-[13px]">
+              <div className="mt-2 flex items-center justify-between text-[13px]">
                 <span className="truncate font-medium text-ink">{o.customer_name}</span>
-                <span className="font-mono font-semibold tabular-nums">
+                <span className="font-semibold tabular-nums">
                   {o.currency} {o.total_amount.toLocaleString("en-IN")}
                 </span>
               </div>
-              <div className="mt-1 truncate text-[11px] text-muted">
+              <div className="mt-1 truncate text-[12px] text-muted">
                 {o.items[0]?.product_title || "—"}
                 {o.items.length > 1 ? ` +${o.items.length - 1} items` : ""}
               </div>
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <PaymentStatusBadge status={o.shopify_payment_status} />
                 <FulfillmentStatusBadge status={o.shopify_fulfillment_status} />
                 <PriorityTag priority={o.priority} />
               </div>
-              <div className="mt-2.5 flex items-center justify-between border-t border-rule pt-2 font-mono text-[10px] text-muted">
+              <div className="mt-3 flex items-center justify-between border-t border-rule pt-2 text-[11px] text-muted">
                 <span>Sasi · Nithiya · Kumutha</span>
-                <span>{formatIstDateTime(o.shopify_created_at)}</span>
+                <span className="tabular-nums">{formatIstDateTime(o.shopify_created_at)}</span>
               </div>
             </div>
           ))}
         </div>
       ) : (
-        /* Shopify-Style Smooth Table + Responsive Mobile List Fallback */
         <>
-          <div className="hidden md:block overflow-x-auto border border-rule bg-surface">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
-                  {userRole === "team_lead" && (
-                    <th className="w-9 px-3 py-2.5">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.length === filtered.length && filtered.length > 0}
-                        onChange={toggleAll}
-                        aria-label="Select all orders"
-                      />
-                    </th>
-                  )}
-                  <th className="px-3 py-2.5">Order</th>
-                  <th className="px-3 py-2.5">Date</th>
-                  <th className="px-3 py-2.5">Customer</th>
-                  <th className="px-3 py-2.5">Total</th>
-                  <th className="px-3 py-2.5">Payment status</th>
-                  <th className="px-3 py-2.5">Fulfillment status</th>
-                  <th className="px-3 py-2.5">Items</th>
-                  <th className="px-3 py-2.5">Desk stage</th>
-                  <th className="px-3 py-2.5 text-right">Age</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((o) => {
-                  const overdue = isOrderOverdue(
-                    o.due_at,
-                    o.internal_status,
-                    o.is_cancelled,
-                    o.shopify_fulfillment_status
-                  );
-                  const totalQty = o.items.reduce((sum, item) => sum + item.quantity, 0);
-                  const thumb = o.items[0]?.image_url;
-                  return (
-                    <tr
-                      key={o.id}
-                      onClick={() => setDrawerOrderId(o.id)}
-                      className="cursor-pointer transition-colors duration-150 hover:bg-accent-soft/25"
-                    >
-                      {userRole === "team_lead" && (
-                        <td
-                          className="ledger-cell"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleSelect(o.id);
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.includes(o.id)}
-                            onChange={() => {}}
-                            aria-label={`Select ${o.shopify_order_number}`}
-                          />
-                        </td>
-                      )}
-                      <td className="ledger-cell whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-semibold text-accent">
-                            {o.shopify_order_number}
-                          </span>
-                          <PriorityTag priority={o.priority} />
-                          {o.is_cancelled && (
-                            <span className="border border-crimson/30 bg-crimson-soft px-1 font-mono text-[9px] uppercase text-crimson">
-                              Cancelled
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="ledger-cell font-mono text-[11px] text-muted whitespace-nowrap">
-                        {formatIstDateTime(o.shopify_created_at)}
-                      </td>
-                      <td className="ledger-cell max-w-[180px]">
-                        <div className="truncate font-medium text-ink">{o.customer_name}</div>
-                        <div className="truncate font-mono text-[10px] text-muted">
-                          {o.shipping_address?.city || o.customer_phone || "—"}
-                        </div>
-                      </td>
-                      <td className="ledger-cell font-mono font-semibold tabular-nums whitespace-nowrap">
-                        {o.currency} {o.total_amount.toLocaleString("en-IN")}
-                      </td>
-                      <td className="ledger-cell">
-                        <PaymentStatusBadge status={o.shopify_payment_status} />
-                      </td>
-                      <td className="ledger-cell">
-                        <FulfillmentStatusBadge status={o.shopify_fulfillment_status} />
-                      </td>
-                      <td className="ledger-cell max-w-[220px]">
-                        <div className="flex items-center gap-2">
-                          {thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={thumb}
-                              alt=""
-                              className="h-7 w-7 shrink-0 border border-rule object-cover"
+          <SurfaceCard padding="none" className="hidden md:block overflow-hidden">
+            <div className="max-h-[68vh] overflow-auto">
+              <table className="w-full border-collapse text-left">
+                <thead className="sticky top-0 z-10 bg-panel/95">
+                  <tr className="border-b border-rule text-[12px] font-medium text-muted">
+                    {userRole === "team_lead" && (
+                      <th className="w-10 px-4 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.length === paginated.length && paginated.length > 0}
+                          onChange={toggleAll}
+                          aria-label="Select all orders on page"
+                        />
+                      </th>
+                    )}
+                    <th className="px-4 py-3">Order</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Total</th>
+                    <th className="px-4 py-3">Payment status</th>
+                    <th className="px-4 py-3">Fulfillment status</th>
+                    <th className="px-4 py-3">Items</th>
+                    <th className="px-4 py-3">Desk stage</th>
+                    <th className="px-4 py-3 text-right">Age</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginated.map((o) => {
+                    const overdue = isOrderOverdue(
+                      o.due_at,
+                      o.internal_status,
+                      o.is_cancelled,
+                      o.shopify_fulfillment_status
+                    );
+                    const totalQty = o.items.reduce((sum, item) => sum + item.quantity, 0);
+                    const thumb = o.items[0]?.image_url;
+                    return (
+                      <tr
+                        key={o.id}
+                        onClick={() => setDrawerOrderId(o.id)}
+                        className="cursor-pointer transition-colors duration-150 hover:bg-panel/45"
+                      >
+                        {userRole === "team_lead" && (
+                          <td
+                            className="ledger-cell"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSelect(o.id);
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(o.id)}
+                              onChange={() => {}}
+                              aria-label={`Select ${o.shopify_order_number}`}
                             />
-                          ) : (
-                            <div className="flex h-7 w-7 shrink-0 items-center justify-center border border-rule bg-panel text-muted">
-                              <Package className="h-3.5 w-3.5" />
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <div className="truncate text-[12px] text-ink">
-                              {o.items[0]?.product_title || "Order Items"}
-                            </div>
-                            <div className="font-mono text-[10px] text-muted">
-                              {totalQty || o.items.length} item
-                              {(totalQty || o.items.length) === 1 ? "" : "s"}
+                          </td>
+                        )}
+                        <td className="ledger-cell whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-accent tabular-nums">
+                              {o.shopify_order_number}
+                            </span>
+                            <PriorityTag priority={o.priority} />
+                            {o.is_cancelled && (
+                              <span className="rounded-[6px] bg-crimson-soft px-1.5 py-0.5 text-[10px] font-medium text-crimson">
+                                Cancelled
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="ledger-cell text-[12px] text-muted tabular-nums whitespace-nowrap">
+                          {formatIstDateTime(o.shopify_created_at)}
+                        </td>
+                        <td className="ledger-cell max-w-[180px]">
+                          <div className="truncate font-medium text-ink">{o.customer_name}</div>
+                          <div className="truncate text-[11px] text-muted">
+                            {o.shipping_address?.city || o.customer_phone || "—"}
+                          </div>
+                        </td>
+                        <td className="ledger-cell font-semibold tabular-nums whitespace-nowrap">
+                          {o.currency} {o.total_amount.toLocaleString("en-IN")}
+                        </td>
+                        <td className="ledger-cell">
+                          <PaymentStatusBadge status={o.shopify_payment_status} />
+                        </td>
+                        <td className="ledger-cell">
+                          <FulfillmentStatusBadge status={o.shopify_fulfillment_status} />
+                        </td>
+                        <td className="ledger-cell max-w-[230px]">
+                          <div className="flex items-center gap-2.5">
+                            {thumb ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={thumb}
+                                alt=""
+                                className="h-8 w-8 shrink-0 rounded-[8px] border border-rule object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-panel text-muted">
+                                <Package className="h-4 w-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate text-[13px] font-medium text-ink">
+                                {o.items[0]?.product_title || "Order Items"}
+                              </div>
+                              <div className="text-[11px] text-muted tabular-nums">
+                                {totalQty || o.items.length} item
+                                {(totalQty || o.items.length) === 1 ? "" : "s"}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="ledger-cell">
-                        <InternalStatusBadge status={o.internal_status} />
-                      </td>
-                      <td
-                        className={`ledger-cell text-right font-mono tabular-nums whitespace-nowrap ${
-                          overdue ? "text-crimson font-semibold" : "text-muted"
-                        }`}
-                      >
-                        {formatPendingDuration(o.shopify_created_at)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </td>
+                        <td className="ledger-cell">
+                          <InternalStatusBadge status={o.internal_status} />
+                        </td>
+                        <td
+                          className={`ledger-cell text-right tabular-nums whitespace-nowrap ${
+                            overdue ? "font-semibold text-crimson" : "text-muted"
+                          }`}
+                        >
+                          {formatPendingDuration(o.shopify_created_at)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </SurfaceCard>
 
-          {/* Mobile Responsive List (< 768px) */}
-          <div className="space-y-2 md:hidden">
-            {filtered.map((o) => (
+          {/* Mobile Responsive Cards (< 768px) */}
+          <div className="space-y-2.5 md:hidden">
+            {paginated.map((o) => (
               <div
                 key={o.id}
                 onClick={() => setDrawerOrderId(o.id)}
-                className="border border-rule bg-surface p-3 transition-colors active:bg-panel"
+                className="rounded-[14px] border border-rule bg-surface p-3.5 shadow-card transition-colors active:bg-panel"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[13px] font-semibold text-accent">
+                  <span className="text-[14px] font-semibold text-accent tabular-nums">
                     {o.shopify_order_number}
                   </span>
                   <InternalStatusBadge status={o.internal_status} />
                 </div>
-                <div className="mt-1 flex items-center justify-between gap-2 text-[13px]">
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[13px]">
                   <span className="truncate font-medium">{o.customer_name}</span>
-                  <span className="font-mono font-semibold tabular-nums shrink-0">
+                  <span className="shrink-0 font-semibold tabular-nums">
                     {o.currency} {o.total_amount.toLocaleString("en-IN")}
                   </span>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <PaymentStatusBadge status={o.shopify_payment_status} />
                   <FulfillmentStatusBadge status={o.shopify_fulfillment_status} />
                   <PriorityTag priority={o.priority} />
                 </div>
-                <div className="mt-2 flex items-center justify-between border-t border-rule pt-1.5 font-mono text-[10px] text-muted">
-                  <span className="truncate">{formatIstDateTime(o.shopify_created_at)}</span>
-                  <span>Age {formatPendingDuration(o.shopify_created_at)}</span>
+                <div className="mt-2.5 flex items-center justify-between border-t border-rule pt-2 text-[11px] text-muted">
+                  <span className="truncate tabular-nums">
+                    {formatIstDateTime(o.shopify_created_at)}
+                  </span>
+                  <span className="tabular-nums">
+                    Age {formatPendingDuration(o.shopify_created_at)}
+                  </span>
                 </div>
               </div>
             ))}
           </div>
         </>
+      )}
+
+      {/* Clean Pagination Controls */}
+      {viewMode !== "kanban" && totalPages > 1 && (
+        <div className="flex items-center justify-between rounded-[12px] border border-rule bg-surface px-4 py-2.5 text-[13px] shadow-card">
+          <span className="text-muted tabular-nums">
+            Showing {(safePage - 1) * PAGE_SIZE + 1}–
+            {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Prev
+            </Button>
+            <span className="px-2 text-[12px] font-medium tabular-nums text-muted">
+              Page {safePage} of {totalPages}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Next
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
       )}
 
       <OrderDetailDrawer
@@ -779,6 +843,6 @@ export function OrderWorkspace({
         pendingReasons={pendingReasons}
         onOrderUpdated={reloadOrders}
       />
-    </div>
+    </PageTransition>
   );
 }

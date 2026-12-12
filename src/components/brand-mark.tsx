@@ -1,21 +1,17 @@
 import React from "react";
 
-export function BrandMark({
-  compact = false,
-}: {
-  compact?: boolean;
-}) {
+export function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5 select-none">
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center border border-ink bg-accent text-accent-ink">
-        <span className="font-mono text-[11px] font-semibold tracking-tight">KC</span>
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-accent text-accent-ink shadow-sm">
+        <span className="text-[12px] font-bold tracking-tight">KC</span>
       </div>
       {!compact && (
-        <div className="min-w-0 leading-none">
-          <div className="truncate text-[13px] font-semibold tracking-[0.06em] uppercase text-ink">
+        <div className="min-w-0 leading-tight">
+          <div className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-ink">
             KC Order Desk
           </div>
-          <div className="mt-1 truncate font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+          <div className="truncate text-[11px] font-medium text-muted">
             K. Chinnadurai &amp; Co.
           </div>
         </div>

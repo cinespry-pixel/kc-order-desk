@@ -54,6 +54,7 @@ export interface DevFixtureState {
   contentIdeas: ContentIdea[];
   contentComments: ContentComment[];
   chatMessages: ChatMessage[];
+  chatReadState?: Record<string, Record<string, string>>;
   shopifySecrets: {
     auth_mode?: "client_credentials" | "oauth" | "direct_token";
     shop_domain: string;
@@ -625,6 +626,7 @@ function buildInitialDevState(): DevFixtureState {
     contentIdeas: [],
     contentComments: [],
     chatMessages: [],
+    chatReadState: {},
     shopifySecrets,
     whatsappSecrets,
   };
