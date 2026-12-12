@@ -14,9 +14,9 @@
   --text-subtle: #76736b;
   --border-rule: #ddd9ce;
   --border-strong: #b8b3a6;
-  --accent-primary: #b43e22;
+  --accent-primary: #f80088;
   --accent-ink: #ffffff;
-  --accent-soft: #f7e8e4;
+  --accent-soft: #ffe5f3;
   --status-emerald: #196b4e;
   --status-emerald-soft: #e3f2ec;
   --status-amber: #9c620a;
@@ -37,9 +37,9 @@
   --text-subtle: #848076;
   --border-rule: #2d2c28;
   --border-strong: #46443e;
-  --accent-primary: #df6446;
-  --accent-ink: #10100f;
-  --accent-soft: #311b16;
+  --accent-primary: #f80088;
+  --accent-ink: #ffffff;
+  --accent-soft: #360620;
   --status-emerald: #44b38a;
   --status-emerald-soft: #132c22;
   --status-amber: #dda036;
@@ -99,10 +99,35 @@ body {
   }
 }
 
+@keyframes kc-ring-expand {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.36);
+    opacity: 0;
+  }
+}
+
+.kc-loader-backdrop {
+  background-color: rgba(246, 245, 240, 0.72);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+}
+
+.dark .kc-loader-backdrop {
+  background-color: rgba(16, 16, 15, 0.76);
+}
+
 .animate-kc-sweep {
   animation: kc-progress-sweep 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .animate-kc-seal {
   animation: kc-seal-pulse 1.5s ease-in-out infinite;
+}
+
+.animate-kc-ring {
+  animation: kc-ring-expand 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
 }
