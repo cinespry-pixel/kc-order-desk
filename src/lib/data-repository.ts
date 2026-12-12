@@ -786,7 +786,7 @@ export async function confirmAndFulfillShopifyOrder(
     throw new Error("Order must be Ready to Dispatch or Completed internally before Shopify fulfillment");
   }
 
-  const shopifyConfig = getShopifyServerConfig();
+  const shopifyConfig = await getEffectiveShopifyConfig(session.isDevFixture);
   if (shopifyConfig) {
     await createExplicitShopifyFulfillment(shopifyConfig, {
       shopifyOrderId: order.shopify_order_id,
@@ -966,12 +966,139 @@ export async function getIntegrationsAndSettings(session: SessionContext): Promi
   };
 }
 
+async function getEffectiveShopifyConfig(isDev: boolean) {
+  if (isDev) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    return getShopifyServerConfig({
+      shopDomain: state.shopifySecrets.shop_domain || state.shopifyStore.shop_domain,
+      adminToken: state.shopifySecrets.admin_token,
+      apiVersion: state.shopifySecrets.api_version || state.shopifyStore.api_version,
+      webhookSecret: state.shopifySecrets.webhook_secret,
+    });
+  }
+  const admin = createSupabaseAdminClient();
+  const { data } = await admin
+    ?.from("application_settings")
+    .select("value")
+    .eq("key", "shopify_secrets")
+    .maybeSingle() || { data: null };
+  const sec = (data?.value || {}) as {
+    shop_domain?: string;
+    admin_token?: string;
+    api_version?: string;
+    webhook_secret?: string;
+  };
+  return getShopifyServerConfig({
+    shopDomain: sec.shop_domain,
+    adminToken: sec.admin_token,
+    apiVersion: sec.api_version,
+    webhookSecret: sec.webhook_secret,
+  });
+}
+
+export async function saveShopifyManualConfig(
+  session: SessionContext,
+  input: {
+    store_name: string;
+    shop_domain: string;
+    api_version: string;
+    admin_token?: string;
+    webhook_secret?: string;
+  }
+) {
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only Team Lead can configure Shopify credentials");
+  }
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    state.shopifySecrets = {
+      shop_domain: input.shop_domain,
+      api_version: input.api_version,
+      admin_token: input.admin_token ? input.admin_token : state.shopifySecrets.admin_token,
+      webhook_secret: input.webhook_secret
+        ? input.webhook_secret
+        : state.shopifySecrets.webhook_secret,
+    };
+    state.shopifyStore = {
+      ...state.shopifyStore,
+      store_name: input.store_name,
+      shop_domain: input.shop_domain,
+      api_version: input.api_version,
+      has_admin_token: Boolean(state.shopifySecrets.admin_token),
+      has_webhook_secret: Boolean(state.shopifySecrets.webhook_secret),
+      last_health_status: state.shopifySecrets.admin_token ? "configured" : "unconfigured",
+    };
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: session.user.id,
+      actor_name: session.user.full_name,
+      action: "shopify_manual_config_saved",
+      entity_type: "shopify_stores",
+      entity_id: state.shopifyStore.id,
+      metadata: {
+        shop_domain: input.shop_domain,
+        api_version: input.api_version,
+        has_token: Boolean(state.shopifySecrets.admin_token),
+      },
+      created_at: new Date().toISOString(),
+    });
+    writeDevState(state);
+    return state.shopifyStore;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+
+  const { data: existing } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "shopify_secrets")
+    .maybeSingle();
+  const prev = (existing?.value || {}) as Record<string, string>;
+
+  const nextSecrets = {
+    shop_domain: input.shop_domain,
+    api_version: input.api_version,
+    admin_token: input.admin_token || prev.admin_token || "",
+    webhook_secret: input.webhook_secret || prev.webhook_secret || "",
+  };
+  await admin.from("application_settings").upsert({
+    key: "shopify_secrets",
+    value: nextSecrets,
+    updated_by: session.user.id,
+  });
+
+  const { data: store } = await admin
+    .from("shopify_stores")
+    .upsert(
+      {
+        store_name: input.store_name,
+        shop_domain: input.shop_domain,
+        api_version: input.api_version,
+        is_primary: true,
+        last_health_status: nextSecrets.admin_token ? "configured" : "unconfigured",
+      },
+      { onConflict: "shop_domain" }
+    )
+    .select("*")
+    .single();
+
+  return {
+    ...(store as ShopifyStore),
+    has_admin_token: Boolean(nextSecrets.admin_token),
+    has_webhook_secret: Boolean(nextSecrets.webhook_secret),
+  };
+}
+
 export async function runShopifySync(
   actorId: string | null,
   syncType: "initial" | "incremental" | "manual" | "webhook_recovery",
   isDev: boolean
 ): Promise<{ fetched: number; upserted: number; mode: "live" | "unconfigured"; message: string }> {
-  const config = getShopifyServerConfig();
+  const config = await getEffectiveShopifyConfig(isDev);
 
   if (isDev) {
     const { readDevState, writeDevState, newUuid } = await getDevLib();
@@ -983,12 +1110,12 @@ export async function runShopifySync(
         id: newUuid(),
         store_id: state.shopifyStore.id,
         sync_type: syncType,
-        status: "completed",
+        status: "failed",
         orders_fetched: 0,
         orders_upserted: 0,
         cursor_before: state.shopifyStore.last_order_cursor,
         cursor_after: state.shopifyStore.last_order_cursor,
-        error_details: { note: "SHOPIFY_ADMIN_API_TOKEN not configured; dry fixture check passed" },
+        error_details: { note: "Store domain or Admin API token not configured" },
         triggered_by: actorId,
         started_at: nowIso,
         finished_at: nowIso,
@@ -999,11 +1126,12 @@ export async function runShopifySync(
         fetched: 0,
         upserted: 0,
         mode: "unconfigured",
-        message: "Shopify API credentials not configured in environment; sync log recorded.",
+        message: "Enter your Shopify store domain and Admin API access token first.",
       };
     }
 
     // Live Shopify GraphQL Admin API sync into state
+    // When syncType is "initial", pull ALL previous orders from oldest to newest
     let cursor: string | null = syncType === "initial" ? null : state.shopifyStore.last_order_cursor;
     let hasNext = true;
     let fetched = 0;
@@ -1037,13 +1165,13 @@ export async function runShopifySync(
           state.orders.unshift({
             ...normalized,
             id,
-            internal_status: "unassigned",
+            internal_status: normalized.shopify_fulfillment_status === "fulfilled" ? "completed" : "unassigned",
             priority: "normal",
             assigned_staff_id: null,
             assigned_staff_name: null,
             assigned_at: null,
             last_status_updated_at: nowIso,
-            completed_at: null,
+            completed_at: normalized.shopify_fulfillment_status === "fulfilled" ? normalized.shopify_created_at : null,
             hold_reason_code: null,
             hold_reason_notes: null,
             carried_forward_count: 0,
@@ -1060,6 +1188,11 @@ export async function runShopifySync(
       cursor = page.pageInfo.endCursor;
       hasNext = page.pageInfo.hasNextPage;
     }
+
+    state.orders.sort(
+      (a, b) =>
+        new Date(b.shopify_created_at).getTime() - new Date(a.shopify_created_at).getTime()
+    );
 
     state.shopifyStore.is_connected = true;
     state.shopifyStore.last_sync_at = nowIso;
@@ -1078,6 +1211,16 @@ export async function runShopifySync(
       triggered_by: actorId,
       started_at: nowIso,
       finished_at: new Date().toISOString(),
+    });
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: actorId,
+      actor_name: actorId ? "Deepak" : "System Cron",
+      action: `shopify_${syncType}_sync`,
+      entity_type: "shopify_stores",
+      entity_id: state.shopifyStore.id,
+      metadata: { orders_fetched: fetched, orders_upserted: upserted },
+      created_at: new Date().toISOString(),
     });
     writeDevState(state);
     return { fetched, upserted, mode: "live", message: `Synced ${upserted} orders from Shopify.` };
@@ -1180,11 +1323,11 @@ export async function testShopifyConnectionAction(session: SessionContext) {
   if (session.user.role_id !== "team_lead") {
     throw new Error("Only Team Lead can test Shopify credentials");
   }
-  const config = getShopifyServerConfig();
+  const config = await getEffectiveShopifyConfig(session.isDevFixture);
   if (!config) {
     return {
       connected: false,
-      message: "SHOPIFY_STORE_DOMAIN and SHOPIFY_ADMIN_API_TOKEN are not set in server environment.",
+      message: "Enter your MyShopify domain and Admin API access token first.",
     };
   }
   const shop = await testShopifyConnection(config);

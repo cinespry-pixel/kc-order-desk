@@ -14,11 +14,23 @@ export interface ShopifyConfig {
   webhookSecret?: string;
 }
 
-export function getShopifyServerConfig(): ShopifyConfig | null {
-  const shopDomain = process.env.SHOPIFY_STORE_DOMAIN;
-  const adminToken = process.env.SHOPIFY_ADMIN_API_TOKEN;
-  const apiVersion = process.env.SHOPIFY_API_VERSION || "2025-01";
-  const webhookSecret = process.env.SHOPIFY_WEBHOOK_SECRET;
+export function normalizeShopifyDomain(raw?: string): string {
+  if (!raw) return "";
+  return raw.trim().replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+}
+
+export function getShopifyServerConfig(overrides?: {
+  shopDomain?: string;
+  adminToken?: string;
+  apiVersion?: string;
+  webhookSecret?: string;
+}): ShopifyConfig | null {
+  const shopDomain = normalizeShopifyDomain(
+    overrides?.shopDomain || process.env.SHOPIFY_STORE_DOMAIN
+  );
+  const adminToken = overrides?.adminToken || process.env.SHOPIFY_ADMIN_API_TOKEN;
+  const apiVersion = overrides?.apiVersion || process.env.SHOPIFY_API_VERSION || "2025-01";
+  const webhookSecret = overrides?.webhookSecret || process.env.SHOPIFY_WEBHOOK_SECRET;
 
   if (
     !shopDomain ||
@@ -345,8 +357,8 @@ export async function fetchShopifyOrdersPage(
   options: { after?: string | null; updatedSinceIso?: string | null; first?: number }
 ) {
   const queryFilter = options.updatedSinceIso
-    ? `updated_at:>='${options.updatedSinceIso}'`
-    : undefined;
+    ? `status:any updated_at:>='${options.updatedSinceIso}'`
+    : "status:any";
 
   const data = await shopifyGraphql<{
     orders: {
@@ -356,7 +368,7 @@ export async function fetchShopifyOrdersPage(
   }>(config, ORDERS_GRAPHQL_QUERY, {
     first: options.first ?? 50,
     after: options.after ?? null,
-    query: queryFilter ?? null,
+    query: queryFilter,
   });
 
   return data.orders;

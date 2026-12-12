@@ -137,6 +137,12 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     const buf = await xlsxRes.body();
     expect(buf.subarray(0, 2).toString("utf8")).toBe("PK");
 
+    // Verify Shopify Manual Setup UI
+    await page.goto("/integrations/shopify");
+    await expect(page.getByText("Shopify Admin API Credentials")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sync All Previous Orders", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save & Sync All Previous Orders" })).toBeVisible();
+
     // Verify WhatsApp Manual Integration (config + manual message dispatch)
     await page.goto("/integrations/whatsapp");
     await expect(page.getByText("Meta WhatsApp Cloud API Credentials")).toBeVisible();

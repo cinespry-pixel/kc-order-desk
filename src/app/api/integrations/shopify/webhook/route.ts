@@ -13,7 +13,11 @@ export async function POST(request: Request) {
   const hmacHeader = request.headers.get("x-shopify-hmac-sha256");
   const topic = request.headers.get("x-shopify-topic") || "orders/updated";
   const eventId = request.headers.get("x-shopify-webhook-id");
-  const secret = process.env.SHOPIFY_WEBHOOK_SECRET || "";
+  let secret = process.env.SHOPIFY_WEBHOOK_SECRET || "";
+  if (!secret && isDevFixtureMode()) {
+    const { readDevState } = await import("@/lib/dev-fixtures");
+    secret = readDevState().shopifySecrets.webhook_secret || "";
+  }
 
   const signatureValid = secret
     ? verifyShopifyWebhookSignature(rawBody, hmacHeader, secret)

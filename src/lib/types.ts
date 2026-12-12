@@ -171,6 +171,8 @@ export interface ShopifyStore {
   last_health_check_at: string | null;
   last_health_status: string;
   webhook_verified: boolean;
+  has_admin_token?: boolean;
+  has_webhook_secret?: boolean;
 }
 
 export interface SyncLog {

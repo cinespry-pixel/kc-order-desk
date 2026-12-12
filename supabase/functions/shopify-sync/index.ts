@@ -81,8 +81,8 @@ Deno.serve(async (req) => {
   while (hasNext) {
     const queryFilter =
       syncType === "incremental" && store?.last_sync_at
-        ? `updated_at:>='${store.last_sync_at}'`
-        : null;
+        ? `status:any updated_at:>='${store.last_sync_at}'`
+        : "status:any";
 
     const resp = await fetch(
       `https://${shopDomain}/admin/api/${apiVersion}/graphql.json`,

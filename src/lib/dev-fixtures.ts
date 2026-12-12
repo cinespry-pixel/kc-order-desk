@@ -42,6 +42,12 @@ export interface DevFixtureState {
   webhookEvents: WebhookEvent[];
   auditLogs: AuditLog[];
   settings: ApplicationSettings;
+  shopifySecrets: {
+    shop_domain: string;
+    admin_token: string;
+    webhook_secret: string;
+    api_version: string;
+  };
   whatsappSecrets: {
     phone_number_id: string;
     business_account_id: string;
@@ -468,6 +474,15 @@ function buildInitialDevState(): DevFixtureState {
     last_health_check_at: null,
     last_health_status: "unconfigured",
     webhook_verified: false,
+    has_admin_token: false,
+    has_webhook_secret: false,
+  };
+
+  const shopifySecrets = {
+    shop_domain: "",
+    admin_token: "",
+    webhook_secret: "",
+    api_version: "2025-01",
   };
 
   const settings: ApplicationSettings = {
@@ -531,6 +546,7 @@ function buildInitialDevState(): DevFixtureState {
     webhookEvents: [],
     auditLogs: [],
     settings,
+    shopifySecrets,
     whatsappSecrets,
   };
 }
