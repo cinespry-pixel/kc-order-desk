@@ -155,7 +155,7 @@ export function StaffWorkspaceView({
       <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="editorial-label">
-            Shared Operations Workbench · Sasi, Nithya &amp; Kumutha · {todayIst} (IST)
+            Shared Operations Workbench · Sasi, Nithiya &amp; Kumutha · {todayIst} (IST)
           </div>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">
             {activeStaff?.profile?.full_name || user.full_name} — Order Processing Desk

@@ -108,7 +108,7 @@ export function computeDashboardMetrics(params: {
   const dailyCompletionPct =
     totalDailyPool > 0
       ? Math.round((completedTodayInternal / totalDailyPool) * 1000) / 10
-      : 100;
+      : 0;
 
   // Staff performance without double-counting
   const staffPerformance: StaffPerformanceRow[] = params.staff.map((sm) => {

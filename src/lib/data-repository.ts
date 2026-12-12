@@ -601,7 +601,7 @@ export async function runAutoAllocation(
       state.auditLogs.unshift({
         id: newUuid(),
         actor_id: actorId,
-        actor_name: actorId ? "Karthik Narayanan" : "System Cron",
+        actor_name: actorId ? "Deepak" : "System Cron",
         action: "auto_allocate_orders",
         entity_type: "orders",
         entity_id: null,

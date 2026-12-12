@@ -115,24 +115,22 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await expect(page.getByPlaceholder(/Jump to page/i)).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Auto-allocation + order detail drawer
-    await page.goto("/orders");
-    await page.getByRole("button", { name: "Auto-Allocate Unassigned" }).click();
-    await page.waitForTimeout(400);
+    // Verify clean 0-order ledger & team names (Siva Keerthivasan, Deepak, Sasi, Nithiya, Kumutha)
+    await page.goto("/team");
+    const teamTable = page.getByRole("table");
+    await expect(teamTable.getByText("Siva Keerthivasan", { exact: true })).toBeVisible();
+    await expect(teamTable.getByText("Deepak", { exact: true })).toBeVisible();
+    await expect(teamTable.getByText("Sasi", { exact: true })).toBeVisible();
+    await expect(teamTable.getByText("Nithiya", { exact: true })).toBeVisible();
+    await expect(teamTable.getByText("Kumutha", { exact: true })).toBeVisible();
 
-    // Open an order drawer and verify internal note & status
-    await page.getByText("#KC-4081").first().click();
-    await expect(page.getByText("Order Line Items")).toBeVisible();
-    const uniqueNote = `Verified in Playwright E2E ${Date.now()}`;
-    await page.getByPlaceholder("Add internal operational note…").fill(uniqueNote);
-    await page.getByRole("button", { name: "Post" }).click();
-    await expect(page.getByText(uniqueNote)).toBeVisible();
-    await page.getByRole("button", { name: "Close order drawer" }).click();
+    await page.goto("/orders");
+    await expect(page.getByText("No matching orders")).toBeVisible();
 
     // Verify CSV and Excel exports via authenticated page context
     const csvRes = await page.request.get("/api/reports/export?format=csv");
     expect(csvRes.status()).toBe(200);
-    expect(await csvRes.text()).toContain("#KC-4081");
+    expect(await csvRes.text()).toContain("Order Number");
 
     const xlsxRes = await page.request.get("/api/reports/export?format=xlsx");
     expect(xlsxRes.status()).toBe(200);
@@ -148,7 +146,7 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: /Send Manual/i }).click();
     await expect(page.getByText(/Manual message logged/i)).toBeVisible();
 
-    // Verify MD read-only enforcement
+    // Verify MD read-only enforcement & ReadOnlyBanner
     await page.goto("/profile");
     const logoutBtn = page.getByRole("button", { name: "Sign out" });
     await logoutBtn.click();
@@ -159,24 +157,25 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL("/");
 
+    await page.goto("/integrations/whatsapp");
+    await expect(page.getByText(/Read-Only Mode/i)).toBeVisible();
+
     const mdMutateRes = await page.request.patch(
-      "/api/orders/33333333-3333-4333-8333-000000000001/status",
+      "/api/orders/unit-order-1/status",
       { data: { new_status: "completed" } }
     );
     expect(mdMutateRes.status()).toBe(403);
 
-    // Verify Staff shared processing (Sasi can view & process all orders, but cannot manage Team/Settings)
+    // Verify Staff shared processing (Sasi can access shared order workspace, but cannot run Team Lead actions)
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.fill('input[name="email"]', "sasi@kchinnadurai.in");
     await page.fill('input[name="password"]', "KcDesk!2026");
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL("/workspace");
-    await expect(page.getByText(/All Open Orders/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: /All Open Orders/i })).toBeVisible();
 
-    // Sasi can view & process orders in shared queue
-    const staffOrderRes = await page.request.get(
-      "/api/orders/33333333-3333-4333-8333-000000000002"
-    );
+    // Sasi can query orders API
+    const staffOrderRes = await page.request.get("/api/orders");
     expect(staffOrderRes.status()).toBe(200);
 
     // Sasi cannot access Team Lead-only team management API

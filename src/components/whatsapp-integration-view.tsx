@@ -62,7 +62,7 @@ export function WhatsAppIntegrationView({
     | "test_message"
   >("manual_message");
   const [manualText, setManualText] = useState(
-    "KC ORDER DESK — MANUAL UPDATE\nAll pending orders are being processed by Sasi, Nithya & Kumutha."
+    "KC ORDER DESK — MANUAL UPDATE\nOrder desk ready for Sasi, Nithiya & Kumutha."
   );
   const [sendingManual, setSendingManual] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);

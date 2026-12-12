@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { verifyShopifyWebhookSignature } from "@/lib/integrations/shopify";
 import { verifyWhatsAppWebhookSignature } from "@/lib/integrations/whatsapp";
 import { evaluateEscalationRules } from "@/lib/operations/escalations";
-import { readDevState } from "@/lib/dev-fixtures";
+import { buildUnitTestOrders, readDevState } from "@/lib/dev-fixtures";
 
 describe("Webhook HMAC signature verification", () => {
   it("verifies Shopify X-Shopify-Hmac-Sha256 accurately", () => {
@@ -30,8 +30,9 @@ describe("Webhook HMAC signature verification", () => {
 describe("Smart Escalation Rule Evaluator", () => {
   it("evaluates 24h/48h/72h rules while excluding cancelled & fulfilled orders and respecting cooldowns", () => {
     const state = readDevState();
+    const testOrders = buildUnitTestOrders(state.staffMembers);
     const candidates = evaluateEscalationRules({
-      orders: state.orders,
+      orders: testOrders,
       staff: state.staffMembers,
       rules: state.escalationRules,
       recentHistory: [],
@@ -44,7 +45,7 @@ describe("Smart Escalation Rule Evaluator", () => {
 
     // Re-running with recent history inside cooldown must suppress duplicates
     const suppressed = evaluateEscalationRules({
-      orders: state.orders,
+      orders: testOrders,
       staff: state.staffMembers,
       rules: state.escalationRules,
       recentHistory: candidates.map((c, i) => ({

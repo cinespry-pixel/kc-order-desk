@@ -10,7 +10,7 @@ import {
   generateOrdersExcelBuffer,
 } from "@/lib/operations/reports";
 import { computeDashboardMetrics } from "@/lib/operations/metrics";
-import { readDevState } from "@/lib/dev-fixtures";
+import { buildUnitTestOrders, readDevState } from "@/lib/dev-fixtures";
 
 describe("Asia/Kolkata timezone and business dates", () => {
   it("converts UTC timestamps across midnight IST accurately", () => {
@@ -40,8 +40,9 @@ describe("Asia/Kolkata timezone and business dates", () => {
 describe("Dynamic reports and CSV/Excel exports", () => {
   it("generates dynamic closing report text, CSV, and valid XLSX workbook", async () => {
     const state = readDevState();
+    const testOrders = buildUnitTestOrders(state.staffMembers);
     const metrics = computeDashboardMetrics({
-      orders: state.orders,
+      orders: testOrders,
       staff: state.staffMembers,
       pendingReasons: state.pendingReasons,
       auditLogs: state.auditLogs,
@@ -56,12 +57,12 @@ describe("Dynamic reports and CSV/Excel exports", () => {
     expect(text).toContain("Staff Performance:");
     expect(text).toContain("Pending Reasons:");
 
-    const csv = generateOrdersCsv(state.orders, state.pendingReasons);
+    const csv = generateOrdersCsv(testOrders, state.pendingReasons);
     expect(csv).toContain("Order Number");
     expect(csv).toContain("#KC-4081");
 
     const xlsx = await generateOrdersExcelBuffer(
-      state.orders,
+      testOrders,
       metrics,
       state.pendingReasons
     );

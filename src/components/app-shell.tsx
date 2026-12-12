@@ -320,11 +320,11 @@ export function AppShell({
                 onChange={(e) => handleDevRoleSwitch(e.target.value)}
                 className="hidden sm:inline-block h-8 border border-amber/50 bg-amber-soft px-2 font-mono text-[10px] uppercase text-ink outline-none"
               >
-                <option value="lead@kchinnadurai.in">Team Lead · Full Access</option>
-                <option value="md@kchinnadurai.in">MD · Read-Only</option>
-                <option value="sasi@kchinnadurai.in">Staff · Sasi</option>
-                <option value="nithya@kchinnadurai.in">Staff · Nithya</option>
-                <option value="kumutha@kchinnadurai.in">Staff · Kumutha</option>
+                <option value="lead@kchinnadurai.in">Team Lead · Deepak</option>
+                <option value="md@kchinnadurai.in">MD · Siva Keerthivasan</option>
+                <option value="sasi@kchinnadurai.in">Order Proc · Sasi</option>
+                <option value="nithya@kchinnadurai.in">Order Proc · Nithiya</option>
+                <option value="kumutha@kchinnadurai.in">Order Proc · Kumutha</option>
               </select>
             )}
             <span className="hidden lg:inline-block font-mono text-[11px] tabular-nums text-muted">

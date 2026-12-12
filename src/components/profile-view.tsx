@@ -117,7 +117,7 @@ export function ProfileView({
           {initialProfile.role_id === "team_lead" &&
             "Full operational and administrative privileges: staff provisioning, order assignment, Shopify fulfillment confirmation, integrations, and schedules."}
           {initialProfile.role_id === "staff" &&
-            "Shared ecommerce fulfillment access: view all orders, pick up and process open orders collaboratively across Sasi, Nithya & Kumutha, log hold reasons, and track personal daily output."}
+            "Shared ecommerce fulfillment access: view all orders, pick up and process open orders collaboratively across Sasi, Nithiya & Kumutha, log hold reasons, and track personal daily output."}
         </p>
       </section>
     </div>
