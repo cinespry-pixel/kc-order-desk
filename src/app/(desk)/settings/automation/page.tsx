@@ -16,6 +16,7 @@ export default async function AutomationSettingsPage() {
       initialRules={data.escalationRules}
       initialSettings={data.settings}
       userRole={session.user.role_id}
+      isDevFixture={session.isDevFixture}
     />
   );
 }

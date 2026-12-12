@@ -16,6 +16,7 @@ export default async function ShopifyIntegrationPage() {
       initialSyncLogs={data.syncLogs}
       initialWebhooks={data.webhookEvents.filter((w) => w.provider === "shopify")}
       userRole={session.user.role_id}
+      isDevFixture={session.isDevFixture}
     />
   );
 }

@@ -15,6 +15,7 @@ export default async function TeamPage() {
       initialProfiles={profiles}
       initialStaff={staffMembers}
       userRole={session.user.role_id}
+      isDevFixture={session.isDevFixture}
     />
   );
 }

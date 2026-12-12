@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Play } from "lucide-react";
+import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useToast } from "@/components/toast-provider";
 import type {
   ApplicationSettings,
@@ -25,11 +26,13 @@ export function AutomationSettingsView({
   initialRules,
   initialSettings,
   userRole,
+  isDevFixture = false,
 }: {
   initialSchedules: NotificationSchedule[];
   initialRules: EscalationRule[];
   initialSettings: ApplicationSettings;
   userRole: UserRole;
+  isDevFixture?: boolean;
 }) {
   const { pushToast } = useToast();
   const [schedules, setSchedules] = useState(initialSchedules);
@@ -86,6 +89,7 @@ export function AutomationSettingsView({
 
   return (
     <div className="space-y-5">
+      <ReadOnlyBanner userRole={userRole} isDevFixture={isDevFixture} />
       <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="editorial-label">

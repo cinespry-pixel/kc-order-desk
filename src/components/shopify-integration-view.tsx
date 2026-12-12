@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { CheckCircle2, Plug, RefreshCw, ShieldCheck } from "lucide-react";
+import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useToast } from "@/components/toast-provider";
 import { formatIstDateTime } from "@/lib/timezone";
 import type { ShopifyStore, SyncLog, UserRole, WebhookEvent } from "@/lib/types";
@@ -11,11 +12,13 @@ export function ShopifyIntegrationView({
   initialSyncLogs,
   initialWebhooks,
   userRole,
+  isDevFixture = false,
 }: {
   initialStore: ShopifyStore | null;
   initialSyncLogs: SyncLog[];
   initialWebhooks: WebhookEvent[];
   userRole: UserRole;
+  isDevFixture?: boolean;
 }) {
   const { pushToast } = useToast();
   const [storeName, setStoreName] = useState(
@@ -106,6 +109,7 @@ export function ShopifyIntegrationView({
 
   return (
     <div className="space-y-5">
+      <ReadOnlyBanner userRole={userRole} isDevFixture={isDevFixture} />
       <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="editorial-label">GraphQL Admin API · Server-Only Credentials</div>

@@ -7,11 +7,11 @@ import { BrandMark } from "@/components/brand-mark";
 import { useToast } from "@/components/toast-provider";
 
 const DEV_ACCOUNTS = [
-  { label: "Managing Director", email: "md@kchinnadurai.in", name: "K. Chinnadurai" },
-  { label: "Team Lead", email: "lead@kchinnadurai.in", name: "Karthik Narayanan" },
-  { label: "Staff 1", email: "sasi@kchinnadurai.in", name: "Sasi" },
-  { label: "Staff 2", email: "nithya@kchinnadurai.in", name: "Nithya" },
-  { label: "Staff 3", email: "kumutha@kchinnadurai.in", name: "Kumutha" },
+  { label: "Team Lead (Full Edit)", email: "lead@kchinnadurai.in", name: "Karthik Narayanan" },
+  { label: "MD (Read-Only)", email: "md@kchinnadurai.in", name: "K. Chinnadurai" },
+  { label: "Staff 1 (Orders)", email: "sasi@kchinnadurai.in", name: "Sasi" },
+  { label: "Staff 2 (Orders)", email: "nithya@kchinnadurai.in", name: "Nithya" },
+  { label: "Staff 3 (Orders)", email: "kumutha@kchinnadurai.in", name: "Kumutha" },
 ];
 
 export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {

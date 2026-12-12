@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useTheme } from "@/components/theme-provider";
 import { useToast } from "@/components/toast-provider";
 import { formatIstDateTime } from "@/lib/timezone";
@@ -18,11 +19,13 @@ export function GeneralSettingsView({
   shopifyStore,
   schedules,
   userRole,
+  isDevFixture = false,
 }: {
   initialSettings: ApplicationSettings;
   shopifyStore: ShopifyStore | null;
   schedules: NotificationSchedule[];
   userRole: UserRole;
+  isDevFixture?: boolean;
 }) {
   const { theme, setTheme } = useTheme();
   const { pushToast } = useToast();
@@ -51,6 +54,7 @@ export function GeneralSettingsView({
 
   return (
     <div className="space-y-5">
+      <ReadOnlyBanner userRole={userRole} isDevFixture={isDevFixture} />
       <div className="border-b border-rule pb-3">
         <div className="editorial-label">System Configuration &amp; Health</div>
         <h1 className="mt-1 text-xl font-semibold tracking-tight">General Settings</h1>

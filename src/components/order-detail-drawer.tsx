@@ -46,7 +46,6 @@ export function OrderDetailDrawer({
   open,
   onOpenChange,
   userRole,
-  userId: _userId,
   staffMembers,
   pendingReasons,
   onOrderUpdated,
@@ -55,7 +54,7 @@ export function OrderDetailDrawer({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   userRole: UserRole;
-  userId: string;
+  userId?: string;
   staffMembers: StaffMember[];
   pendingReasons: PendingReason[];
   onOrderUpdated: () => void;

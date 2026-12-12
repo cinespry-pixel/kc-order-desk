@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Activity,
-  AlertCircle,
   BarChart3,
   Bell,
   Briefcase,
@@ -85,6 +84,23 @@ export function AppShell({
   const [cmdQuery, setCmdQuery] = useState("");
   const [orderMatches, setOrderMatches] = useState<Order[]>([]);
   const [istClock, setIstClock] = useState("");
+  const [switchingRole, setSwitchingRole] = useState(false);
+
+  async function handleDevRoleSwitch(email: string) {
+    setSwitchingRole(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password: "KcDesk!2026" }),
+      });
+      if (res.ok) {
+        window.location.reload();
+      }
+    } finally {
+      setSwitchingRole(false);
+    }
+  }
 
   const visibleNav = useMemo(
     () => NAV_ITEMS.filter((item) => item.roles.includes(user.role_id)),
@@ -297,13 +313,19 @@ export function AppShell({
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {isDevFixture && (
-              <span
-                className="hidden sm:inline-flex items-center gap-1 border border-amber/40 bg-amber-soft px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-amber"
-                title="Running against isolated local development fixtures"
+              <select
+                aria-label="Switch active role (Dev Fixture)"
+                disabled={switchingRole}
+                value={user.email}
+                onChange={(e) => handleDevRoleSwitch(e.target.value)}
+                className="hidden sm:inline-block h-8 border border-amber/50 bg-amber-soft px-2 font-mono text-[10px] uppercase text-ink outline-none"
               >
-                <AlertCircle className="h-3 w-3" />
-                Dev Fixture
-              </span>
+                <option value="lead@kchinnadurai.in">Team Lead · Full Access</option>
+                <option value="md@kchinnadurai.in">MD · Read-Only</option>
+                <option value="sasi@kchinnadurai.in">Staff · Sasi</option>
+                <option value="nithya@kchinnadurai.in">Staff · Nithya</option>
+                <option value="kumutha@kchinnadurai.in">Staff · Kumutha</option>
+              </select>
             )}
             <span className="hidden lg:inline-block font-mono text-[11px] tabular-nums text-muted">
               {istClock || "— IST"}

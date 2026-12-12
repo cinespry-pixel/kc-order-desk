@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { KeyRound, UserPlus, X } from "lucide-react";
+import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useToast } from "@/components/toast-provider";
 import { ROLE_LABELS } from "@/lib/rbac";
 import type { Profile, StaffMember, UserRole } from "@/lib/types";
@@ -11,10 +12,12 @@ export function TeamManagementView({
   initialProfiles,
   initialStaff,
   userRole,
+  isDevFixture = false,
 }: {
   initialProfiles: Profile[];
   initialStaff: StaffMember[];
   userRole: UserRole;
+  isDevFixture?: boolean;
 }) {
   const { pushToast } = useToast();
   const [profiles, setProfiles] = useState(initialProfiles);
@@ -99,6 +102,7 @@ export function TeamManagementView({
 
   return (
     <div className="space-y-5">
+      <ReadOnlyBanner userRole={userRole} isDevFixture={isDevFixture} />
       <div className="flex flex-col gap-3 border-b border-rule pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="editorial-label">Access Governance &amp; Targets</div>

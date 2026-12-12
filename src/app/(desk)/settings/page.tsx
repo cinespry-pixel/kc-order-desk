@@ -16,6 +16,7 @@ export default async function GeneralSettingsPage() {
       shopifyStore={data.shopifyStore}
       schedules={data.schedules}
       userRole={session.user.role_id}
+      isDevFixture={session.isDevFixture}
     />
   );
 }

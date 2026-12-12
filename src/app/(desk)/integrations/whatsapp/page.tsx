@@ -16,6 +16,7 @@ export default async function WhatsAppIntegrationPage() {
       templates={data.templates}
       initialWhatsappConfig={data.settings.whatsapp_config}
       userRole={session.user.role_id}
+      isDevFixture={session.isDevFixture}
     />
   );
 }
