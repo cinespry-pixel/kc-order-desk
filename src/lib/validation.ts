@@ -86,15 +86,84 @@ export const fulfillShopifyOrderSchema = z.object({
 
 export const createTeamMemberSchema = z.object({
   full_name: z.string().trim().min(2).max(120),
+  job_title: z.string().trim().min(2).max(80).optional(),
   email: z.string().email(),
   phone_e164: z
     .string()
     .regex(/^\+[1-9]\d{6,14}$/, "Phone must be in E.164 format, e.g. +919876543210")
     .nullable()
     .optional(),
-  role_id: z.enum(["managing_director", "team_lead", "staff"]),
+  role_id: z.enum([
+    "managing_director",
+    "team_lead",
+    "ecommerce_manager",
+    "staff",
+    "creative_staff",
+  ]),
   daily_target: z.number().int().min(1).max(500).optional().default(25),
   password: z.string().min(8).optional(),
+});
+
+export const createTaskSchema = z.object({
+  title: z.string().trim().min(2, "Task title is required").max(180),
+  description: z.string().trim().max(2000).nullable().optional(),
+  category: z.enum([
+    "video_editing",
+    "camera_shoot",
+    "ecommerce_ops",
+    "content_design",
+    "general",
+  ]),
+  priority: orderPrioritySchema.default("normal"),
+  assigned_to: z.string().min(1, "Select a teammate"),
+  due_at: z.string().nullable().optional(),
+  reference_url: z.string().trim().max(500).nullable().optional(),
+});
+
+export const updateTaskSchema = z.object({
+  status: z.enum(["todo", "in_progress", "in_review", "changes_needed", "completed"]).optional(),
+  action: z.enum(["update_status", "ask_update", "submit_update"]).default("update_status"),
+  message: z.string().trim().max(1500).optional(),
+  deliverable_url: z.string().trim().max(500).nullable().optional(),
+});
+
+export const createContentIdeaSchema = z.object({
+  title: z.string().trim().min(2, "Idea title is required").max(180),
+  format: z.string().trim().min(2).max(80),
+  platform: z.string().trim().min(2).max(60),
+  brief: z.string().trim().min(2, "Describe the content idea").max(3000),
+  reference_links: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1).max(100),
+        url: z.string().trim().url("Enter a valid https:// reference URL"),
+      })
+    )
+    .optional()
+    .default([]),
+  shoot_owner_id: z.string().nullable().optional(),
+  edit_owner_id: z.string().nullable().optional(),
+  target_publish_date: z.string().nullable().optional(),
+});
+
+export const updateContentIdeaSchema = z.object({
+  stage: z
+    .enum(["idea", "scripting", "shooting", "editing", "review", "approved", "published"])
+    .optional(),
+  shoot_owner_id: z.string().nullable().optional(),
+  edit_owner_id: z.string().nullable().optional(),
+});
+
+export const createContentCommentSchema = z.object({
+  body: z.string().trim().min(1, "Comment cannot be empty").max(1500),
+  reference_url: z.string().trim().max(500).nullable().optional(),
+});
+
+export const createChatMessageSchema = z.object({
+  channel_key: z.string().trim().min(1).max(80),
+  recipient_id: z.string().nullable().optional(),
+  body: z.string().trim().min(1, "Message cannot be empty").max(2000),
+  reference_url: z.string().trim().max(500).nullable().optional(),
 });
 
 export const updateTeamMemberSchema = z.object({

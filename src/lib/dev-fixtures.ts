@@ -5,7 +5,11 @@ import path from "path";
 import { getIstBusinessDate } from "@/lib/timezone";
 import type {
   ApplicationSettings,
+  AttendanceSession,
   AuditLog,
+  ChatMessage,
+  ContentComment,
+  ContentIdea,
   EscalationHistoryItem,
   EscalationRule,
   InternalNote,
@@ -20,6 +24,8 @@ import type {
   ShopifyStore,
   StaffMember,
   SyncLog,
+  TaskUpdateItem,
+  TeamTask,
   WebhookEvent,
 } from "@/lib/types";
 
@@ -42,6 +48,12 @@ export interface DevFixtureState {
   webhookEvents: WebhookEvent[];
   auditLogs: AuditLog[];
   settings: ApplicationSettings;
+  teamTasks: TeamTask[];
+  taskUpdates: TaskUpdateItem[];
+  attendanceSessions: AttendanceSession[];
+  contentIdeas: ContentIdea[];
+  contentComments: ContentComment[];
+  chatMessages: ChatMessage[];
   shopifySecrets: {
     shop_domain: string;
     admin_token: string;
@@ -57,7 +69,7 @@ export interface DevFixtureState {
   };
 }
 
-const STATE_FILE = path.join(os.tmpdir(), "kc-order-desk-dev-state-v3.json");
+const STATE_FILE = path.join(os.tmpdir(), "kc-order-desk-dev-state-v4.json");
 
 function hoursAgo(hours: number): string {
   return new Date(Date.now() - hours * 3600000).toISOString();
@@ -70,6 +82,9 @@ function buildInitialDevState(): DevFixtureState {
   const staff1Id = "11111111-1111-4111-8111-111111111103";
   const staff2Id = "11111111-1111-4111-8111-111111111104";
   const staff3Id = "11111111-1111-4111-8111-111111111105";
+  const mgrKanishId = "11111111-1111-4111-8111-111111111106";
+  const editorSoriId = "11111111-1111-4111-8111-111111111107";
+  const camSakthiId = "11111111-1111-4111-8111-111111111108";
   const storeId = "22222222-2222-4222-8222-222222222201";
 
   const profiles: Profile[] = [
@@ -77,6 +92,7 @@ function buildInitialDevState(): DevFixtureState {
       id: mdId,
       role_id: "managing_director",
       full_name: "Siva Keerthivasan",
+      job_title: "Managing Director",
       email: "md@kchinnadurai.in",
       phone_e164: "+919840010001",
       avatar_initials: "SK",
@@ -90,6 +106,7 @@ function buildInitialDevState(): DevFixtureState {
       id: leadId,
       role_id: "team_lead",
       full_name: "Deepak",
+      job_title: "Team Lead",
       email: "lead@kchinnadurai.in",
       phone_e164: "+919840010002",
       avatar_initials: "DE",
@@ -100,9 +117,24 @@ function buildInitialDevState(): DevFixtureState {
       updated_at: nowIso,
     },
     {
+      id: mgrKanishId,
+      role_id: "ecommerce_manager",
+      full_name: "Kanish",
+      job_title: "Ecommerce Manager",
+      email: "kanish@kchinnadurai.in",
+      phone_e164: "+919840010006",
+      avatar_initials: "KA",
+      is_active: true,
+      theme_preference: "light",
+      last_seen_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
       id: staff1Id,
       role_id: "staff",
       full_name: "Sasi",
+      job_title: "Order Processing",
       email: "sasi@kchinnadurai.in",
       phone_e164: "+919840010003",
       avatar_initials: "SA",
@@ -116,6 +148,7 @@ function buildInitialDevState(): DevFixtureState {
       id: staff2Id,
       role_id: "staff",
       full_name: "Nithiya",
+      job_title: "Order Processing",
       email: "nithya@kchinnadurai.in",
       phone_e164: "+919840010004",
       avatar_initials: "NI",
@@ -129,9 +162,38 @@ function buildInitialDevState(): DevFixtureState {
       id: staff3Id,
       role_id: "staff",
       full_name: "Kumutha",
+      job_title: "Order Processing",
       email: "kumutha@kchinnadurai.in",
       phone_e164: "+919840010005",
       avatar_initials: "KU",
+      is_active: true,
+      theme_preference: "light",
+      last_seen_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      id: editorSoriId,
+      role_id: "creative_staff",
+      full_name: "Sori Muthu",
+      job_title: "Video Editor",
+      email: "sorimuthu@kchinnadurai.in",
+      phone_e164: "+919840010007",
+      avatar_initials: "SM",
+      is_active: true,
+      theme_preference: "light",
+      last_seen_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      id: camSakthiId,
+      role_id: "creative_staff",
+      full_name: "Sakthi",
+      job_title: "Camera Man",
+      email: "sakthi@kchinnadurai.in",
+      phone_e164: "+919840010008",
+      avatar_initials: "SKM",
       is_active: true,
       theme_preference: "light",
       last_seen_at: null,
@@ -143,9 +205,12 @@ function buildInitialDevState(): DevFixtureState {
   const passwords: Record<string, string> = {
     "md@kchinnadurai.in": "KcDesk!2026",
     "lead@kchinnadurai.in": "KcDesk!2026",
+    "kanish@kchinnadurai.in": "KcDesk!2026",
     "sasi@kchinnadurai.in": "KcDesk!2026",
     "nithya@kchinnadurai.in": "KcDesk!2026",
     "kumutha@kchinnadurai.in": "KcDesk!2026",
+    "sorimuthu@kchinnadurai.in": "KcDesk!2026",
+    "sakthi@kchinnadurai.in": "KcDesk!2026",
   };
 
   const staffMembers: StaffMember[] = [
@@ -158,7 +223,7 @@ function buildInitialDevState(): DevFixtureState {
       max_concurrent_orders: 100,
       shift_start_ist: "09:00:00",
       shift_end_ist: "18:30:00",
-      profile: profiles[2],
+      profile: profiles[3],
     },
     {
       id: staff2Id,
@@ -169,7 +234,7 @@ function buildInitialDevState(): DevFixtureState {
       max_concurrent_orders: 100,
       shift_start_ist: "09:00:00",
       shift_end_ist: "18:30:00",
-      profile: profiles[3],
+      profile: profiles[4],
     },
     {
       id: staff3Id,
@@ -180,7 +245,7 @@ function buildInitialDevState(): DevFixtureState {
       max_concurrent_orders: 100,
       shift_start_ist: "09:00:00",
       shift_end_ist: "18:30:00",
-      profile: profiles[4],
+      profile: profiles[5],
     },
   ];
 
@@ -238,17 +303,15 @@ function buildInitialDevState(): DevFixtureState {
   const recipients: NotificationRecipient[] = profiles.map((p) => ({
     id: `77777777-7777-4777-8777-${p.id.slice(-12)}`,
     profile_id: p.id,
-    role_label:
-      p.role_id === "managing_director"
-        ? "Managing Director"
-        : p.role_id === "team_lead"
-          ? "Team Lead"
-          : "Order Processing",
+    role_label: p.job_title || p.role_id,
     display_name: p.full_name,
     phone_e164: p.phone_e164 || "+919840010000",
     opted_in: true,
     opted_in_at: nowIso,
-    receives_management_reports: p.role_id !== "staff",
+    receives_management_reports:
+      p.role_id === "managing_director" ||
+      p.role_id === "team_lead" ||
+      p.role_id === "ecommerce_manager",
     receives_staff_reminders: p.role_id === "staff",
     receives_escalations: true,
     is_active: true,
@@ -546,6 +609,12 @@ function buildInitialDevState(): DevFixtureState {
     webhookEvents: [],
     auditLogs: [],
     settings,
+    teamTasks: [],
+    taskUpdates: [],
+    attendanceSessions: [],
+    contentIdeas: [],
+    contentComments: [],
+    chatMessages: [],
     shopifySecrets,
     whatsappSecrets,
   };

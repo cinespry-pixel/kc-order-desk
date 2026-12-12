@@ -28,7 +28,13 @@ import {
 import { getIstBusinessDate, getIstTimeHHMM, isWorkingDayIst } from "@/lib/timezone";
 import type {
   ApplicationSettings,
+  AttendanceSession,
   AuditLog,
+  ChatMessage,
+  ContentComment,
+  ContentIdea,
+  ContentReferenceLink,
+  ContentStage,
   DashboardMetrics,
   EscalationHistoryItem,
   EscalationRule,
@@ -48,6 +54,10 @@ import type {
   ShopifyStore,
   StaffMember,
   SyncLog,
+  TaskCategory,
+  TaskStatus,
+  TaskUpdateItem,
+  TeamTask,
   WebhookEvent,
 } from "@/lib/types";
 
@@ -1733,4 +1743,617 @@ export async function runOperationalCronTick(isDev: boolean): Promise<{
     escalationsTriggered: 0,
     schedulesDispatched: [],
   };
+}
+
+// =============================================================================
+// TEAM & CREATIVE HUB: TASKS, ATTENDANCE, CONTENT STUDIO & TEAM CHAT
+// =============================================================================
+
+export async function listTeamTasks(session: SessionContext): Promise<{
+  tasks: TeamTask[];
+  updates: TaskUpdateItem[];
+}> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    const profMap = new Map(state.profiles.map((p) => [p.id, p]));
+    const tasks = state.teamTasks.map((t) => ({
+      ...t,
+      assigned_to_name: profMap.get(t.assigned_to)?.full_name || "Teammate",
+      assigned_to_title: profMap.get(t.assigned_to)?.job_title || "",
+      assigned_by_name: t.assigned_by ? profMap.get(t.assigned_by)?.full_name || "Manager" : "System",
+      update_requested_by_name: t.update_requested_by
+        ? profMap.get(t.update_requested_by)?.full_name || "Manager"
+        : null,
+    }));
+    const updates = state.taskUpdates.map((u) => ({
+      ...u,
+      author_name: profMap.get(u.author_id)?.full_name || "Teammate",
+    }));
+    return { tasks, updates };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return { tasks: [], updates: [] };
+  const [{ data: tasks }, { data: updates }, { data: profiles }] = await Promise.all([
+    supabase.from("team_tasks").select("*").order("created_at", { ascending: false }),
+    supabase.from("task_updates").select("*").order("created_at", { ascending: false }).limit(150),
+    supabase.from("profiles").select("id, full_name, job_title"),
+  ]);
+  const profMap = new Map((profiles || []).map((p) => [p.id, p]));
+  return {
+    tasks: (tasks || []).map((t) => ({
+      ...t,
+      assigned_to_name: profMap.get(t.assigned_to)?.full_name || "Teammate",
+      assigned_to_title: profMap.get(t.assigned_to)?.job_title || "",
+      assigned_by_name: t.assigned_by ? profMap.get(t.assigned_by)?.full_name || "Manager" : "System",
+    })) as TeamTask[],
+    updates: (updates || []).map((u) => ({
+      ...u,
+      author_name: profMap.get(u.author_id)?.full_name || "Teammate",
+    })) as TaskUpdateItem[],
+  };
+}
+
+export async function createTeamTask(
+  session: SessionContext,
+  input: {
+    title: string;
+    description?: string | null;
+    category: TaskCategory;
+    priority: OrderPriority;
+    assigned_to: string;
+    due_at?: string | null;
+    reference_url?: string | null;
+  }
+): Promise<TeamTask> {
+  const nowIso = new Date().toISOString();
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const assignee = state.profiles.find((p) => p.id === input.assigned_to);
+    if (!assignee) throw new Error("Assignee not found");
+    const task: TeamTask = {
+      id: newUuid(),
+      title: input.title,
+      description: input.description ?? null,
+      category: input.category,
+      priority: input.priority,
+      status: "todo",
+      assigned_to: input.assigned_to,
+      assigned_to_name: assignee.full_name,
+      assigned_to_title: assignee.job_title,
+      assigned_by: session.user.id,
+      assigned_by_name: session.user.full_name,
+      due_at: input.due_at ?? null,
+      reference_url: input.reference_url ?? null,
+      update_requested: false,
+      update_request_note: null,
+      update_requested_by: null,
+      update_requested_by_name: null,
+      update_requested_at: null,
+      last_update_at: null,
+      completed_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    state.teamTasks.unshift(task);
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: session.user.id,
+      actor_name: session.user.full_name,
+      action: "team_task_assigned",
+      entity_type: "team_tasks",
+      entity_id: task.id,
+      metadata: { title: task.title, assigned_to: assignee.full_name },
+      created_at: nowIso,
+    });
+    writeDevState(state);
+    return task;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+  const { data, error } = await supabase
+    .from("team_tasks")
+    .insert({ ...input, assigned_by: session.user.id })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return data as TeamTask;
+}
+
+export async function updateTeamTaskAction(
+  session: SessionContext,
+  taskId: string,
+  input: {
+    action: "update_status" | "ask_update" | "submit_update";
+    status?: TaskStatus;
+    message?: string;
+    deliverable_url?: string | null;
+  }
+): Promise<TeamTask> {
+  const nowIso = new Date().toISOString();
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const idx = state.teamTasks.findIndex((t) => t.id === taskId);
+    if (idx === -1) throw new Error("Task not found");
+    const task = state.teamTasks[idx];
+
+    if (input.action === "ask_update") {
+      task.update_requested = true;
+      task.update_request_note = input.message || "Please share current status update";
+      task.update_requested_by = session.user.id;
+      task.update_requested_by_name = session.user.full_name;
+      task.update_requested_at = nowIso;
+      task.updated_at = nowIso;
+      state.taskUpdates.unshift({
+        id: newUuid(),
+        task_id: taskId,
+        author_id: session.user.id,
+        author_name: session.user.full_name,
+        kind: "update_request",
+        message: task.update_request_note,
+        deliverable_url: null,
+        created_at: nowIso,
+      });
+    } else if (input.action === "submit_update") {
+      if (input.status) task.status = input.status;
+      task.update_requested = false;
+      task.last_update_at = nowIso;
+      task.completed_at = task.status === "completed" ? task.completed_at || nowIso : null;
+      task.updated_at = nowIso;
+      state.taskUpdates.unshift({
+        id: newUuid(),
+        task_id: taskId,
+        author_id: session.user.id,
+        author_name: session.user.full_name,
+        kind: "progress_update",
+        message: input.message || `Updated status to ${task.status.replace(/_/g, " ")}`,
+        deliverable_url: input.deliverable_url ?? null,
+        created_at: nowIso,
+      });
+    } else if (input.status) {
+      const prev = task.status;
+      task.status = input.status;
+      task.last_update_at = nowIso;
+      task.completed_at = input.status === "completed" ? task.completed_at || nowIso : null;
+      task.updated_at = nowIso;
+      state.taskUpdates.unshift({
+        id: newUuid(),
+        task_id: taskId,
+        author_id: session.user.id,
+        author_name: session.user.full_name,
+        kind: "status_change",
+        message: input.message || `${prev.replace(/_/g, " ")} → ${input.status.replace(/_/g, " ")}`,
+        deliverable_url: input.deliverable_url ?? null,
+        created_at: nowIso,
+      });
+    }
+
+    state.teamTasks[idx] = task;
+    writeDevState(state);
+    return task;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+  const patch: Record<string, unknown> = {};
+  if (input.action === "ask_update") {
+    patch.update_requested = true;
+    patch.update_request_note = input.message || "Please share current status update";
+    patch.update_requested_by = session.user.id;
+    patch.update_requested_at = nowIso;
+  } else {
+    if (input.status) {
+      patch.status = input.status;
+      if (input.status === "completed") patch.completed_at = nowIso;
+    }
+    if (input.action === "submit_update") {
+      patch.update_requested = false;
+    }
+    patch.last_update_at = nowIso;
+  }
+  const { data, error } = await supabase
+    .from("team_tasks")
+    .update(patch)
+    .eq("id", taskId)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+
+  await supabase.from("task_updates").insert({
+    task_id: taskId,
+    author_id: session.user.id,
+    kind:
+      input.action === "ask_update"
+        ? "update_request"
+        : input.action === "submit_update"
+          ? "progress_update"
+          : "status_change",
+    message: input.message || `Status updated`,
+    deliverable_url: input.deliverable_url ?? null,
+  });
+
+  return data as TeamTask;
+}
+
+export async function recordAttendanceClockIn(userId: string, isDev: boolean, note?: string) {
+  const todayIst = getIstBusinessDate();
+  const nowIso = new Date().toISOString();
+  if (isDev) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const existingOpen = state.attendanceSessions.find(
+      (a) => a.user_id === userId && a.business_date === todayIst && !a.logout_at
+    );
+    if (existingOpen) return existingOpen;
+    const entry: AttendanceSession = {
+      id: newUuid(),
+      user_id: userId,
+      business_date: todayIst,
+      login_at: nowIso,
+      logout_at: null,
+      duration_minutes: null,
+      notes: note || null,
+    };
+    state.attendanceSessions.unshift(entry);
+    writeDevState(state);
+    return entry;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) return null;
+  const { data: open } = await admin
+    .from("attendance_sessions")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("business_date", todayIst)
+    .is("logout_at", null)
+    .maybeSingle();
+  if (open) return open as AttendanceSession;
+  const { data } = await admin
+    .from("attendance_sessions")
+    .insert({ user_id: userId, business_date: todayIst, login_at: nowIso, notes: note || null })
+    .select("*")
+    .single();
+  return data as AttendanceSession;
+}
+
+export async function recordAttendanceClockOut(userId: string, isDev: boolean, note?: string) {
+  const nowIso = new Date().toISOString();
+  if (isDev) {
+    const { readDevState, writeDevState } = await getDevLib();
+    const state = readDevState();
+    const open = state.attendanceSessions.find(
+      (a) => a.user_id === userId && !a.logout_at
+    );
+    if (!open) return null;
+    open.logout_at = nowIso;
+    open.duration_minutes = Math.max(
+      1,
+      Math.round((new Date(nowIso).getTime() - new Date(open.login_at).getTime()) / 60000)
+    );
+    if (note) open.notes = note;
+    writeDevState(state);
+    return open;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) return null;
+  const { data: open } = await admin
+    .from("attendance_sessions")
+    .select("*")
+    .eq("user_id", userId)
+    .is("logout_at", null)
+    .order("login_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!open) return null;
+  const durationMinutes = Math.max(
+    1,
+    Math.round((new Date(nowIso).getTime() - new Date(open.login_at).getTime()) / 60000)
+  );
+  const { data } = await admin
+    .from("attendance_sessions")
+    .update({ logout_at: nowIso, duration_minutes: durationMinutes, notes: note ?? open.notes })
+    .eq("id", open.id)
+    .select("*")
+    .single();
+  return data as AttendanceSession;
+}
+
+export async function listAttendanceSessions(
+  session: SessionContext,
+  businessDate?: string
+): Promise<{ sessions: AttendanceSession[]; profiles: Profile[] }> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    const profMap = new Map(state.profiles.map((p) => [p.id, p]));
+    const filtered = businessDate
+      ? state.attendanceSessions.filter((a) => a.business_date === businessDate)
+      : state.attendanceSessions;
+    return {
+      profiles: state.profiles,
+      sessions: filtered.map((a) => ({
+        ...a,
+        user_name: profMap.get(a.user_id)?.full_name || "Teammate",
+        job_title: profMap.get(a.user_id)?.job_title || "",
+        role_id: profMap.get(a.user_id)?.role_id,
+      })),
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return { sessions: [], profiles: [] };
+  let q = supabase.from("attendance_sessions").select("*").order("login_at", { ascending: false }).limit(200);
+  if (businessDate) q = q.eq("business_date", businessDate);
+  const [{ data: sessions }, { data: profiles }] = await Promise.all([
+    q,
+    supabase.from("profiles").select("*").order("created_at"),
+  ]);
+  const profMap = new Map((profiles || []).map((p) => [p.id, p as Profile]));
+  return {
+    profiles: (profiles || []) as Profile[],
+    sessions: (sessions || []).map((a) => ({
+      ...a,
+      user_name: profMap.get(a.user_id)?.full_name || "Teammate",
+      job_title: profMap.get(a.user_id)?.job_title || "",
+      role_id: profMap.get(a.user_id)?.role_id,
+    })) as AttendanceSession[],
+  };
+}
+
+export async function listContentStudio(session: SessionContext): Promise<{
+  ideas: ContentIdea[];
+  comments: ContentComment[];
+}> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    const profMap = new Map(state.profiles.map((p) => [p.id, p]));
+    return {
+      ideas: state.contentIdeas.map((i) => ({
+        ...i,
+        shoot_owner_name: i.shoot_owner_id ? profMap.get(i.shoot_owner_id)?.full_name || null : null,
+        edit_owner_name: i.edit_owner_id ? profMap.get(i.edit_owner_id)?.full_name || null : null,
+        created_by_name: profMap.get(i.created_by)?.full_name || "Teammate",
+      })),
+      comments: state.contentComments.map((c) => ({
+        ...c,
+        author_name: profMap.get(c.author_id)?.full_name || "Teammate",
+        author_title: profMap.get(c.author_id)?.job_title || "",
+      })),
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return { ideas: [], comments: [] };
+  const [{ data: ideas }, { data: comments }, { data: profiles }] = await Promise.all([
+    supabase.from("content_ideas").select("*").order("created_at", { ascending: false }),
+    supabase.from("content_comments").select("*").order("created_at", { ascending: true }),
+    supabase.from("profiles").select("id, full_name, job_title"),
+  ]);
+  const profMap = new Map((profiles || []).map((p) => [p.id, p]));
+  return {
+    ideas: (ideas || []).map((i) => ({
+      ...i,
+      shoot_owner_name: i.shoot_owner_id ? profMap.get(i.shoot_owner_id)?.full_name || null : null,
+      edit_owner_name: i.edit_owner_id ? profMap.get(i.edit_owner_id)?.full_name || null : null,
+      created_by_name: profMap.get(i.created_by)?.full_name || "Teammate",
+    })) as ContentIdea[],
+    comments: (comments || []).map((c) => ({
+      ...c,
+      author_name: profMap.get(c.author_id)?.full_name || "Teammate",
+      author_title: profMap.get(c.author_id)?.job_title || "",
+    })) as ContentComment[],
+  };
+}
+
+export async function createContentIdea(
+  session: SessionContext,
+  input: {
+    title: string;
+    format: string;
+    platform: string;
+    brief: string;
+    reference_links: ContentReferenceLink[];
+    shoot_owner_id?: string | null;
+    edit_owner_id?: string | null;
+    target_publish_date?: string | null;
+  }
+): Promise<ContentIdea> {
+  const nowIso = new Date().toISOString();
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const idea: ContentIdea = {
+      id: newUuid(),
+      title: input.title,
+      format: input.format,
+      platform: input.platform,
+      stage: "idea",
+      brief: input.brief,
+      reference_links: input.reference_links,
+      shoot_owner_id: input.shoot_owner_id ?? null,
+      edit_owner_id: input.edit_owner_id ?? null,
+      manager_id: null,
+      created_by: session.user.id,
+      created_by_name: session.user.full_name,
+      target_publish_date: input.target_publish_date ?? null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    state.contentIdeas.unshift(idea);
+    writeDevState(state);
+    return idea;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+  const { data, error } = await supabase
+    .from("content_ideas")
+    .insert({ ...input, created_by: session.user.id })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return data as ContentIdea;
+}
+
+export async function updateContentIdeaStage(
+  session: SessionContext,
+  ideaId: string,
+  patch: {
+    stage?: ContentStage;
+    shoot_owner_id?: string | null;
+    edit_owner_id?: string | null;
+  }
+) {
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState } = await getDevLib();
+    const state = readDevState();
+    const idx = state.contentIdeas.findIndex((i) => i.id === ideaId);
+    if (idx === -1) throw new Error("Content idea not found");
+    state.contentIdeas[idx] = {
+      ...state.contentIdeas[idx],
+      ...patch,
+      updated_at: new Date().toISOString(),
+    };
+    writeDevState(state);
+    return state.contentIdeas[idx];
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+  const { data, error } = await supabase
+    .from("content_ideas")
+    .update(patch)
+    .eq("id", ideaId)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return data as ContentIdea;
+}
+
+export async function addContentComment(
+  session: SessionContext,
+  ideaId: string,
+  body: string,
+  referenceUrl?: string | null
+): Promise<ContentComment> {
+  const nowIso = new Date().toISOString();
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const comment: ContentComment = {
+      id: newUuid(),
+      idea_id: ideaId,
+      author_id: session.user.id,
+      author_name: session.user.full_name,
+      author_title: session.user.job_title,
+      body,
+      reference_url: referenceUrl ?? null,
+      created_at: nowIso,
+    };
+    state.contentComments.push(comment);
+    writeDevState(state);
+    return comment;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+  const { data, error } = await supabase
+    .from("content_comments")
+    .insert({ idea_id: ideaId, author_id: session.user.id, body, reference_url: referenceUrl ?? null })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return { ...data, author_name: session.user.full_name } as ContentComment;
+}
+
+export async function listChatMessages(
+  session: SessionContext,
+  channelKey: string
+): Promise<ChatMessage[]> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    const profMap = new Map(state.profiles.map((p) => [p.id, p]));
+    return state.chatMessages
+      .filter((m) => m.channel_key === channelKey)
+      .map((m) => ({
+        ...m,
+        sender_name: profMap.get(m.sender_id)?.full_name || "Teammate",
+        sender_title: profMap.get(m.sender_id)?.job_title || "",
+        sender_initials: profMap.get(m.sender_id)?.avatar_initials || "KC",
+      }));
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+  const [{ data: msgs }, { data: profiles }] = await Promise.all([
+    supabase
+      .from("chat_messages")
+      .select("*")
+      .eq("channel_key", channelKey)
+      .order("created_at", { ascending: true })
+      .limit(200),
+    supabase.from("profiles").select("id, full_name, job_title, avatar_initials"),
+  ]);
+  const profMap = new Map((profiles || []).map((p) => [p.id, p]));
+  return (msgs || []).map((m) => ({
+    ...m,
+    sender_name: profMap.get(m.sender_id)?.full_name || "Teammate",
+    sender_title: profMap.get(m.sender_id)?.job_title || "",
+    sender_initials: profMap.get(m.sender_id)?.avatar_initials || "KC",
+  })) as ChatMessage[];
+}
+
+export async function sendChatMessage(
+  session: SessionContext,
+  input: { channel_key: string; recipient_id?: string | null; body: string; reference_url?: string | null }
+): Promise<ChatMessage> {
+  const nowIso = new Date().toISOString();
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const msg: ChatMessage = {
+      id: newUuid(),
+      channel_key: input.channel_key,
+      recipient_id: input.recipient_id ?? null,
+      sender_id: session.user.id,
+      sender_name: session.user.full_name,
+      sender_title: session.user.job_title,
+      sender_initials: session.user.avatar_initials,
+      body: input.body,
+      reference_url: input.reference_url ?? null,
+      created_at: nowIso,
+    };
+    state.chatMessages.push(msg);
+    writeDevState(state);
+    return msg;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+  const { data, error } = await supabase
+    .from("chat_messages")
+    .insert({
+      channel_key: input.channel_key,
+      recipient_id: input.recipient_id ?? null,
+      sender_id: session.user.id,
+      body: input.body,
+      reference_url: input.reference_url ?? null,
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return {
+    ...data,
+    sender_name: session.user.full_name,
+    sender_title: session.user.job_title,
+    sender_initials: session.user.avatar_initials,
+  } as ChatMessage;
 }

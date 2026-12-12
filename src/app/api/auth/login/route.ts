@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   DEV_SESSION_COOKIE,
   isDevFixtureMode,
+  recordAttendanceClockIn,
 } from "@/lib/data-repository";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
 
     profile.last_seen_at = new Date().toISOString();
     writeDevState(state);
+    await recordAttendanceClockIn(profile.id, true, "Auto clock-in on login");
 
     const res = NextResponse.json({ user: profile });
     res.cookies.set(DEV_SESSION_COOKIE, profile.id, {
@@ -95,5 +97,6 @@ export async function POST(request: Request) {
     );
   }
 
+  await recordAttendanceClockIn(data.user.id, false, "Auto clock-in on login");
   return NextResponse.json({ user: profile });
 }

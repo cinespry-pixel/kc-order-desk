@@ -147,7 +147,7 @@ export function TeamManagementView({
                     <div className="font-mono text-[11px] text-muted">{p.email}</div>
                   </td>
                   <td className="ledger-cell font-mono text-[11px]">
-                    {ROLE_LABELS[p.role_id]}
+                    {p.job_title || ROLE_LABELS[p.role_id]}
                     {sm ? ` · ${sm.staff_code}` : ""}
                   </td>
                   <td className="ledger-cell font-mono text-[12px] text-muted">
@@ -303,7 +303,9 @@ export function TeamManagementView({
                     onChange={(e) => setRoleId(e.target.value as UserRole)}
                     className="h-9 w-full border border-rule-strong bg-canvas px-2 text-[13px]"
                   >
-                    <option value="staff">Ecommerce Staff</option>
+                    <option value="staff">Order Processing</option>
+                    <option value="creative_staff">Creative Team (Video/Camera)</option>
+                    <option value="ecommerce_manager">Ecommerce Manager</option>
                     <option value="team_lead">Team Lead</option>
                     <option value="managing_director">Managing Director</option>
                   </select>

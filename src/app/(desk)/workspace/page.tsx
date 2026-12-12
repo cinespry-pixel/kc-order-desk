@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function WorkspacePage() {
   const session = await getCurrentSession();
   if (!session) redirect("/login");
+  if (session.user.role_id === "creative_staff") redirect("/tasks");
 
   const [orders, staffMembers, pendingReasons] = await Promise.all([
     listOrdersForSession(session),

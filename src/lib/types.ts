@@ -1,4 +1,9 @@
-export type UserRole = "managing_director" | "team_lead" | "staff";
+export type UserRole =
+  | "managing_director"
+  | "team_lead"
+  | "ecommerce_manager"
+  | "staff"
+  | "creative_staff";
 
 export type ShopifyPaymentStatus =
   | "pending"
@@ -43,6 +48,7 @@ export interface Profile {
   id: string;
   role_id: UserRole;
   full_name: string;
+  job_title?: string;
   email: string;
   phone_e164: string | null;
   avatar_initials: string;
@@ -392,4 +398,115 @@ export interface SessionContext {
   user: Profile;
   staffProfile: StaffMember | null;
   isDevFixture: boolean;
+}
+
+export type TaskStatus = "todo" | "in_progress" | "in_review" | "changes_needed" | "completed";
+export type TaskCategory = "video_editing" | "camera_shoot" | "ecommerce_ops" | "content_design" | "general";
+
+export interface TeamTask {
+  id: string;
+  title: string;
+  description: string | null;
+  category: TaskCategory;
+  priority: OrderPriority;
+  status: TaskStatus;
+  assigned_to: string;
+  assigned_to_name?: string;
+  assigned_to_title?: string;
+  assigned_by: string | null;
+  assigned_by_name?: string;
+  due_at: string | null;
+  reference_url: string | null;
+  update_requested: boolean;
+  update_request_note: string | null;
+  update_requested_by: string | null;
+  update_requested_by_name?: string | null;
+  update_requested_at: string | null;
+  last_update_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskUpdateItem {
+  id: string;
+  task_id: string;
+  author_id: string;
+  author_name?: string;
+  kind: "update_request" | "progress_update" | "status_change";
+  message: string;
+  deliverable_url: string | null;
+  created_at: string;
+}
+
+export interface AttendanceSession {
+  id: string;
+  user_id: string;
+  user_name?: string;
+  job_title?: string;
+  role_id?: UserRole;
+  business_date: string;
+  login_at: string;
+  logout_at: string | null;
+  duration_minutes: number | null;
+  notes: string | null;
+}
+
+export type ContentStage =
+  | "idea"
+  | "scripting"
+  | "shooting"
+  | "editing"
+  | "review"
+  | "approved"
+  | "published";
+
+export interface ContentReferenceLink {
+  label: string;
+  url: string;
+}
+
+export interface ContentIdea {
+  id: string;
+  title: string;
+  format: string;
+  platform: string;
+  stage: ContentStage;
+  brief: string;
+  reference_links: ContentReferenceLink[];
+  shoot_owner_id: string | null;
+  shoot_owner_name?: string | null;
+  edit_owner_id: string | null;
+  edit_owner_name?: string | null;
+  manager_id: string | null;
+  manager_name?: string | null;
+  created_by: string;
+  created_by_name?: string;
+  target_publish_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContentComment {
+  id: string;
+  idea_id: string;
+  author_id: string;
+  author_name?: string;
+  author_title?: string;
+  body: string;
+  reference_url: string | null;
+  created_at: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  channel_key: string;
+  recipient_id: string | null;
+  sender_id: string;
+  sender_name?: string;
+  sender_title?: string;
+  sender_initials?: string;
+  body: string;
+  reference_url: string | null;
+  created_at: string;
 }

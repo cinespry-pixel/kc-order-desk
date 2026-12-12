@@ -5,7 +5,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createTeamMemberSchema } from "@/lib/validation";
 
 export async function GET() {
-  const auth = await requireApiSession(["managing_director", "team_lead"]);
+  const auth = await requireApiSession();
   if (!auth.ok) return auth.response;
 
   const data = await listTeamProfiles(auth.session);
@@ -41,6 +41,7 @@ export async function POST(request: Request) {
       id,
       role_id: input.role_id,
       full_name: input.full_name,
+      job_title: input.job_title || input.role_id.replace(/_/g, " "),
       email: input.email,
       phone_e164: input.phone_e164 ?? null,
       avatar_initials: initials || "KC",

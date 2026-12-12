@@ -17,6 +17,10 @@ const ALL_PAGES = [
   "/settings/automation",
   "/settings",
   "/profile",
+  "/tasks",
+  "/content",
+  "/attendance",
+  "/chat",
 ];
 
 const VIEWPORTS = [
@@ -120,9 +124,42 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     const teamTable = page.getByRole("table");
     await expect(teamTable.getByText("Siva Keerthivasan", { exact: true })).toBeVisible();
     await expect(teamTable.getByText("Deepak", { exact: true })).toBeVisible();
+    await expect(teamTable.getByText("Kanish", { exact: true })).toBeVisible();
     await expect(teamTable.getByText("Sasi", { exact: true })).toBeVisible();
     await expect(teamTable.getByText("Nithiya", { exact: true })).toBeVisible();
     await expect(teamTable.getByText("Kumutha", { exact: true })).toBeVisible();
+    await expect(teamTable.getByText("Sori Muthu", { exact: true })).toBeVisible();
+    await expect(teamTable.getByText("Sakthi", { exact: true })).toBeVisible();
+
+    // Verify Tasks + Ask Update workflow
+    await page.goto("/tasks");
+    await page.getByRole("button", { name: "Assign Task" }).click();
+    await page.getByPlaceholder(/Edit Kanchipuram Silk Reel/i).fill("Diwali Saree Reel Edit");
+    await page.locator('form button[type="submit"]').click();
+    await expect(page.getByText("Diwali Saree Reel Edit")).toBeVisible();
+    await page.getByRole("button", { name: "Ask Update" }).first().click();
+    await page.getByRole("button", { name: "Send Update Request" }).click();
+    await expect(page.locator("span").filter({ hasText: "Update Requested" }).first()).toBeVisible();
+
+    // Verify Content Creation Studio with reference link & discussion
+    await page.goto("/content");
+    await page.getByRole("button", { name: /New Content Idea/i }).click();
+    await page.getByPlaceholder(/Kanchipuram Silk Weaving/i).fill("Festival Brass Lamp Hook");
+    await page.getByPlaceholder(/Hook, lighting setup/i).fill("Warm brass close-ups with slow pan");
+    await page.getByPlaceholder(/instagram\.com\/reel/i).fill("https://instagram.com/reel/example123");
+    await page.getByRole("button", { name: "Create Content Idea" }).click();
+    await expect(page.getByRole("heading", { name: "Festival Brass Lamp Hook" })).toBeVisible();
+
+    // Verify Attendance Login/Logout Time System
+    await page.goto("/attendance");
+    await expect(page.getByText("Login & Logout Time Ledger")).toBeVisible();
+    await expect(page.getByText("Online").first()).toBeVisible();
+
+    // Verify Team Chat
+    await page.goto("/chat");
+    await page.getByPlaceholder(/Write a message to your team/i).fill("Shoot starts at 3 PM IST!");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Shoot starts at 3 PM IST!")).toBeVisible();
 
     await page.goto("/orders");
     await expect(page.getByText("No matching orders")).toBeVisible();

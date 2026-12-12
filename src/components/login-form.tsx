@@ -7,11 +7,14 @@ import { BrandMark } from "@/components/brand-mark";
 import { useToast } from "@/components/toast-provider";
 
 const DEV_ACCOUNTS = [
-  { label: "Team Lead (Full Edit)", email: "lead@kchinnadurai.in", name: "Deepak" },
+  { label: "Team Lead", email: "lead@kchinnadurai.in", name: "Deepak" },
+  { label: "Ecom Manager", email: "kanish@kchinnadurai.in", name: "Kanish" },
   { label: "MD (Read-Only)", email: "md@kchinnadurai.in", name: "Siva Keerthivasan" },
   { label: "Order Processing", email: "sasi@kchinnadurai.in", name: "Sasi" },
   { label: "Order Processing", email: "nithya@kchinnadurai.in", name: "Nithiya" },
   { label: "Order Processing", email: "kumutha@kchinnadurai.in", name: "Kumutha" },
+  { label: "Video Editor", email: "sorimuthu@kchinnadurai.in", name: "Sori Muthu" },
+  { label: "Camera Man", email: "sakthi@kchinnadurai.in", name: "Sakthi" },
 ];
 
 export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
@@ -49,7 +52,13 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
         });
         const data = (await res.json()) as { error?: string; user?: { role_id: string } };
         if (!res.ok) throw new Error(data.error || "Sign in failed");
-        router.push(data.user?.role_id === "staff" ? "/workspace" : "/");
+        router.push(
+          data.user?.role_id === "creative_staff"
+            ? "/tasks"
+            : data.user?.role_id === "staff"
+              ? "/workspace"
+              : "/"
+        );
         router.refresh();
       }
     } catch (err) {

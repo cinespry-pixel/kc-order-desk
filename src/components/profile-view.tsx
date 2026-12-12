@@ -116,6 +116,10 @@ export function ProfileView({
             "Executive read-only oversight across orders, analytics, staff productivity, and automated WhatsApp reports."}
           {initialProfile.role_id === "team_lead" &&
             "Full operational and administrative privileges: staff provisioning, order assignment, Shopify fulfillment confirmation, integrations, and schedules."}
+          {initialProfile.role_id === "ecommerce_manager" &&
+            "Ecommerce Manager access: full operational access across orders, task assignments, update requests, content studio, attendance, and team chat."}
+          {initialProfile.role_id === "creative_staff" &&
+            "Creative Team access (Video Editor / Camera Man): view & update assigned tasks, respond to update requests, collaborate on content ideas with references, log shift attendance, and use Team Chat."}
           {initialProfile.role_id === "staff" &&
             "Shared ecommerce fulfillment access: view all orders, pick up and process open orders collaboratively across Sasi, Nithiya & Kumutha, log hold reasons, and track personal daily output."}
         </p>

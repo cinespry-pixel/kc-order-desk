@@ -3,24 +3,30 @@ import type { Order, UserRole } from "./types";
 export const ROLE_LABELS: Record<UserRole, string> = {
   managing_director: "Managing Director",
   team_lead: "Team Lead",
-  staff: "Ecommerce Staff",
+  ecommerce_manager: "Ecommerce Manager",
+  staff: "Order Processing",
+  creative_staff: "Creative Team",
 };
 
 export function canViewAllOrders(role: UserRole): boolean {
-  return role === "managing_director" || role === "team_lead" || role === "staff";
+  return (
+    role === "managing_director" ||
+    role === "team_lead" ||
+    role === "ecommerce_manager" ||
+    role === "staff"
+  );
 }
 
 export function canMutateOrderStatus(role: UserRole): boolean {
-  if (role === "team_lead" || role === "staff") return true;
-  return false; // Managing Director is strictly read-only operationally
+  return role === "team_lead" || role === "ecommerce_manager" || role === "staff";
 }
 
 export function canAssignOrders(role: UserRole): boolean {
-  return role === "team_lead";
+  return role === "team_lead" || role === "ecommerce_manager";
 }
 
 export function canManageTeam(role: UserRole): boolean {
-  return role === "team_lead";
+  return role === "team_lead" || role === "ecommerce_manager";
 }
 
 export function canManageIntegrations(role: UserRole): boolean {
@@ -32,19 +38,31 @@ export function canManageSettings(role: UserRole): boolean {
 }
 
 export function canViewReports(role: UserRole): boolean {
-  return role === "managing_director" || role === "team_lead";
+  return (
+    role === "managing_director" ||
+    role === "team_lead" ||
+    role === "ecommerce_manager"
+  );
 }
 
 export function canFulfillShopifyOrder(role: UserRole): boolean {
-  return role === "team_lead";
+  return role === "team_lead" || role === "ecommerce_manager";
 }
 
 export function canSendManualReports(role: UserRole): boolean {
-  return role === "team_lead";
+  return role === "team_lead" || role === "ecommerce_manager";
+}
+
+export function canManageTasks(role: UserRole): boolean {
+  return (
+    role === "team_lead" ||
+    role === "ecommerce_manager" ||
+    role === "managing_director"
+  );
 }
 
 export function canViewCustomerContactDetails(role: UserRole): boolean {
-  return role === "team_lead" || role === "managing_director" || role === "staff";
+  return role !== "creative_staff";
 }
 
 export function sanitizeOrderForRole(order: Order): Order {
