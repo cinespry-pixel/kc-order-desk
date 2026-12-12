@@ -229,8 +229,22 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Track Live Status" }).click();
     await expect(page.getByText("Careful Packing")).toBeVisible();
 
-    // Verify customer order appears immediately on Admin /orders
+    // Verify customer order appears immediately on Admin /orders + Calendar & Date range filters
     await page.goto("/orders");
+    await expect(page.getByText("Arjun Ramesh").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open calendar date picker" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Today", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "1 Day Ago", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "2 Days Ago", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "7 Days", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "30 Days", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Custom Range", exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Today", exact: true }).click();
+    await expect(page.getByText("Arjun Ramesh").first()).toBeVisible();
+    await page.getByRole("button", { name: "1 Day Ago", exact: true }).click();
+    await expect(page.getByText("No matching orders")).toBeVisible();
+    await page.getByRole("button", { name: "All Time", exact: true }).click();
     await expect(page.getByText("Arjun Ramesh").first()).toBeVisible();
 
     // Verify MD read-only enforcement & ReadOnlyBanner

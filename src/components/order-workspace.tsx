@@ -3,9 +3,11 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import * as Popover from "@radix-ui/react-popover";
 import { motion } from "motion/react";
 import {
   ArrowUpDown,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   Columns3,
@@ -28,7 +30,13 @@ import {
 } from "@/components/status-badge";
 import { useToast } from "@/components/toast-provider";
 import { Button, PageHeader, PageTransition, SurfaceCard } from "@/components/ui/primitives";
-import { formatIstDateTime, formatPendingDuration, isOrderOverdue } from "@/lib/timezone";
+import {
+  formatIstDateTime,
+  formatPendingDuration,
+  getIstBusinessDate,
+  isOrderOverdue,
+  shiftIstDateDays,
+} from "@/lib/timezone";
 import type {
   HoldReasonCode,
   InternalOrderStatus,
@@ -57,6 +65,46 @@ const KANBAN_LANES: Array<{ status: InternalOrderStatus; title: string }> = [
 ];
 
 const PAGE_SIZE = 25;
+
+type OrderDatePreset = "all" | "today" | "1d_ago" | "2d_ago" | "7d" | "30d" | "custom";
+
+const DATE_PRESETS: Array<{ id: OrderDatePreset; label: string }> = [
+  { id: "all", label: "All Time" },
+  { id: "today", label: "Today" },
+  { id: "1d_ago", label: "1 Day Ago" },
+  { id: "2d_ago", label: "2 Days Ago" },
+  { id: "7d", label: "7 Days" },
+  { id: "30d", label: "30 Days" },
+  { id: "custom", label: "Custom Range" },
+];
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+function buildMonthGrid(year: number, monthIndex: number) {
+  const firstDow = new Date(Date.UTC(year, monthIndex, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const cells: Array<{ day: number; dateStr: string } | null> = [];
+  for (let i = 0; i < firstDow; i++) cells.push(null);
+  const mm = String(monthIndex + 1).padStart(2, "0");
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dd = String(d).padStart(2, "0");
+    cells.push({ day: d, dateStr: `${year}-${mm}-${dd}` });
+  }
+  return cells;
+}
 
 export function OrderWorkspace({
   title,
@@ -88,6 +136,17 @@ export function OrderWorkspace({
   const [paymentChip, setPaymentChip] = useState<"all" | "paid" | "pending">("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "value_desc" | "priority">("newest");
+
+  const todayIst = useMemo(() => getIstBusinessDate(), []);
+  const [datePreset, setDatePreset] = useState<OrderDatePreset>("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [calOpen, setCalOpen] = useState(false);
+  const [calView, setCalView] = useState(() => {
+    const [y, m] = getIstBusinessDate().split("-").map(Number);
+    return { year: y, month: m - 1 };
+  });
+
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
@@ -110,35 +169,6 @@ export function OrderWorkspace({
     }
   }
 
-  const summary = useMemo(() => {
-    let unfulfilledCount = 0;
-    let processingCount = 0;
-    let readyCount = 0;
-    let totalValue = 0;
-    for (const o of orders) {
-      if (
-        !o.is_cancelled &&
-        (o.shopify_fulfillment_status === "unfulfilled" || o.shopify_fulfillment_status === "partial")
-      ) {
-        unfulfilledCount++;
-      }
-      if (o.internal_status === "processing" || o.internal_status === "packing") {
-        processingCount++;
-      }
-      if (o.internal_status === "ready_to_dispatch") {
-        readyCount++;
-      }
-      if (!o.is_cancelled) totalValue += o.total_amount;
-    }
-    return {
-      total: orders.length,
-      unfulfilledCount,
-      processingCount,
-      readyCount,
-      totalValue,
-    };
-  }, [orders]);
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const prioWeight: Record<OrderPriority, number> = {
@@ -147,8 +177,30 @@ export function OrderWorkspace({
       normal: 2,
       low: 1,
     };
+    const yesterdayIst = shiftIstDateDays(todayIst, -1);
+    const twoDaysAgoIst = shiftIstDateDays(todayIst, -2);
+    const sevenDaysFrom = shiftIstDateDays(todayIst, -6);
+    const thirtyDaysFrom = shiftIstDateDays(todayIst, -29);
+    const effectiveEnd = dateTo || dateFrom;
+
     return orders
       .filter((o) => {
+        if (datePreset !== "all") {
+          const orderDay = getIstBusinessDate(o.shopify_created_at);
+          if (datePreset === "today" && orderDay !== todayIst) return false;
+          if (datePreset === "1d_ago" && orderDay !== yesterdayIst) return false;
+          if (datePreset === "2d_ago" && orderDay !== twoDaysAgoIst) return false;
+          if (datePreset === "7d" && (orderDay < sevenDaysFrom || orderDay > todayIst)) {
+            return false;
+          }
+          if (datePreset === "30d" && (orderDay < thirtyDaysFrom || orderDay > todayIst)) {
+            return false;
+          }
+          if (datePreset === "custom") {
+            if (dateFrom && orderDay < dateFrom) return false;
+            if (effectiveEnd && orderDay > effectiveEnd) return false;
+          }
+        }
         if (statusFilter !== "all" && o.internal_status !== statusFilter) return false;
         if (priorityFilter !== "all" && o.priority !== priorityFilter) return false;
         if (paymentChip === "paid" && o.shopify_payment_status !== "paid") return false;
@@ -184,7 +236,89 @@ export function OrderWorkspace({
         if (sortBy === "value_desc") return b.total_amount - a.total_amount;
         return prioWeight[b.priority] - prioWeight[a.priority];
       });
-  }, [orders, search, statusFilter, paymentChip, priorityFilter, sortBy]);
+  }, [
+    orders,
+    search,
+    statusFilter,
+    paymentChip,
+    priorityFilter,
+    sortBy,
+    datePreset,
+    dateFrom,
+    dateTo,
+    todayIst,
+  ]);
+
+  const summary = useMemo(() => {
+    let unfulfilledCount = 0;
+    let processingCount = 0;
+    let readyCount = 0;
+    let totalValue = 0;
+    for (const o of filtered) {
+      if (
+        !o.is_cancelled &&
+        (o.shopify_fulfillment_status === "unfulfilled" || o.shopify_fulfillment_status === "partial")
+      ) {
+        unfulfilledCount++;
+      }
+      if (o.internal_status === "processing" || o.internal_status === "packing") {
+        processingCount++;
+      }
+      if (o.internal_status === "ready_to_dispatch") {
+        readyCount++;
+      }
+      if (!o.is_cancelled) totalValue += o.total_amount;
+    }
+    return {
+      total: filtered.length,
+      unfulfilledCount,
+      processingCount,
+      readyCount,
+      totalValue,
+    };
+  }, [filtered]);
+
+  function applyDatePreset(preset: OrderDatePreset) {
+    setDatePreset(preset);
+    setPage(1);
+    if (preset === "today") {
+      setDateFrom(todayIst);
+      setDateTo(todayIst);
+    } else if (preset === "1d_ago") {
+      const d = shiftIstDateDays(todayIst, -1);
+      setDateFrom(d);
+      setDateTo(d);
+    } else if (preset === "2d_ago") {
+      const d = shiftIstDateDays(todayIst, -2);
+      setDateFrom(d);
+      setDateTo(d);
+    } else if (preset === "7d") {
+      setDateFrom(shiftIstDateDays(todayIst, -6));
+      setDateTo(todayIst);
+    } else if (preset === "30d") {
+      setDateFrom(shiftIstDateDays(todayIst, -29));
+      setDateTo(todayIst);
+    } else if (preset === "all") {
+      setDateFrom("");
+      setDateTo("");
+    }
+  }
+
+  function handleCalendarDayClick(dayStr: string) {
+    setDatePreset("custom");
+    setPage(1);
+    if (!dateFrom || (dateFrom && dateTo)) {
+      setDateFrom(dayStr);
+      setDateTo("");
+    } else if (dayStr < dateFrom) {
+      setDateTo(dateFrom);
+      setDateFrom(dayStr);
+    } else {
+      setDateTo(dayStr);
+    }
+  }
+
+  const calCells = useMemo(() => buildMonthGrid(calView.year, calView.month), [calView]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -378,107 +512,279 @@ export function OrderWorkspace({
       </SurfaceCard>
 
       {/* Search & Filter Toolbar */}
-      <SurfaceCard padding="sm" className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search order #KC, customer, phone, or SKU…"
-            className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas pl-9 pr-8 text-[13px] text-ink outline-none transition-colors focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/15"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch("");
+      <SurfaceCard padding="sm" className="space-y-3">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
+            <input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
                 setPage(1);
               }}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-2.5 text-muted hover:text-ink"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center rounded-[10px] border border-rule bg-canvas p-0.5 shrink-0">
-          {(
-            [
-              { key: "all", label: "All Pay" },
-              { key: "paid", label: "Paid" },
-              { key: "pending", label: "Pending" },
-            ] as const
-          ).map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              onClick={() => {
-                setPaymentChip(chip.key);
-                setPage(1);
-              }}
-              className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                paymentChip === chip.key
-                  ? "bg-surface text-ink shadow-card"
-                  : "text-muted hover:text-ink"
-              }`}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 shrink-0">
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Filter internal status"
-            className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
-          >
-            <option value="all">All Stages</option>
-            {KANBAN_LANES.map((l) => (
-              <option key={l.status} value={l.status}>
-                {l.title}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={priorityFilter}
-            onChange={(e) => {
-              setPriorityFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Filter priority"
-            className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
-          >
-            <option value="all">All Priorities</option>
-            <option value="urgent">Urgent</option>
-            <option value="high">High</option>
-            <option value="normal">Normal</option>
-            <option value="low">Low</option>
-          </select>
-
-          <div className="flex items-center gap-1.5 rounded-[10px] border border-rule-strong bg-canvas px-2.5">
-            <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              aria-label="Sort orders"
-              className="h-9 w-full bg-transparent text-[12px] outline-none"
-            >
-              <option value="newest">Newest First</option>
-              <option value="oldest">Oldest First</option>
-              <option value="priority">Priority First</option>
-              <option value="value_desc">Highest Value</option>
-            </select>
+              placeholder="Search order #KC, customer, phone, or SKU…"
+              className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas pl-9 pr-8 text-[13px] text-ink outline-none transition-colors focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/15"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setPage(1);
+                }}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-2.5 text-muted hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
+
+          <div className="flex items-center rounded-[10px] border border-rule bg-canvas p-0.5 shrink-0">
+            {(
+              [
+                { key: "all", label: "All Pay" },
+                { key: "paid", label: "Paid" },
+                { key: "pending", label: "Pending" },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => {
+                  setPaymentChip(chip.key);
+                  setPage(1);
+                }}
+                className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                  paymentChip === chip.key
+                    ? "bg-surface text-ink shadow-card"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 shrink-0">
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter internal status"
+              className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
+            >
+              <option value="all">All Stages</option>
+              {KANBAN_LANES.map((l) => (
+                <option key={l.status} value={l.status}>
+                  {l.title}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={priorityFilter}
+              onChange={(e) => {
+                setPriorityFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter priority"
+              className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
+            >
+              <option value="all">All Priorities</option>
+              <option value="urgent">Urgent</option>
+              <option value="high">High</option>
+              <option value="normal">Normal</option>
+              <option value="low">Low</option>
+            </select>
+
+            <div className="flex items-center gap-1.5 rounded-[10px] border border-rule-strong bg-canvas px-2.5">
+              <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                aria-label="Sort orders"
+                className="h-9 w-full bg-transparent text-[12px] outline-none"
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="priority">Priority First</option>
+                <option value="value_desc">Highest Value</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Calendar & Date Presets Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Popover.Root open={calOpen} onOpenChange={setCalOpen}>
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  aria-label="Open calendar date picker"
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-[9px] border px-2.5 text-[12px] font-medium transition-colors ${
+                    datePreset !== "all"
+                      ? "border-accent/40 bg-accent-soft text-accent"
+                      : "border-rule-strong bg-canvas text-ink hover:bg-panel"
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>
+                    {dateFrom
+                      ? dateTo && dateTo !== dateFrom
+                        ? `${dateFrom} → ${dateTo}`
+                        : dateFrom
+                      : "Calendar"}
+                  </span>
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  side="bottom"
+                  align="start"
+                  sideOffset={6}
+                  className="z-50 w-[290px] rounded-[16px] border border-rule-strong bg-surface p-3.5 text-ink shadow-modal"
+                >
+                  <div className="flex items-center justify-between pb-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCalView((v) =>
+                          v.month === 0
+                            ? { year: v.year - 1, month: 11 }
+                            : { year: v.year, month: v.month - 1 }
+                        )
+                      }
+                      aria-label="Previous month"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-rule hover:bg-panel"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="text-[13px] font-semibold">
+                      {MONTH_NAMES[calView.month]} {calView.year}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCalView((v) =>
+                          v.month === 11
+                            ? { year: v.year + 1, month: 0 }
+                            : { year: v.year, month: v.month + 1 }
+                        )
+                      }
+                      aria-label="Next month"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-rule hover:bg-panel"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[10.5px] font-semibold text-muted">
+                    {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
+                      <div key={d}>{d}</div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1">
+                    {calCells.map((cell, idx) => {
+                      if (!cell) return <div key={`empty-${idx}`} />;
+                      const effectiveEnd = dateTo || dateFrom;
+                      const isEdge =
+                        cell.dateStr === dateFrom || cell.dateStr === effectiveEnd;
+                      const inRange =
+                        Boolean(dateFrom && effectiveEnd) &&
+                        cell.dateStr >= dateFrom &&
+                        cell.dateStr <= effectiveEnd;
+                      const isToday = cell.dateStr === todayIst;
+                      return (
+                        <button
+                          key={cell.dateStr}
+                          type="button"
+                          onClick={() => handleCalendarDayClick(cell.dateStr)}
+                          className={`relative flex h-8 items-center justify-center rounded-[8px] text-[12px] font-medium tabular-nums transition-colors ${
+                            isEdge
+                              ? "bg-accent font-semibold text-accent-ink"
+                              : inRange
+                                ? "bg-accent-soft text-accent"
+                                : isToday
+                                  ? "border border-accent/50 text-ink hover:bg-panel"
+                                  : "text-ink hover:bg-panel"
+                          }`}
+                        >
+                          {cell.day}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between border-t border-rule pt-2.5 text-[11px] text-muted">
+                    <span>Click 1 day or start → end</span>
+                    {datePreset !== "all" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          applyDatePreset("all");
+                          setCalOpen(false);
+                        }}
+                        className="font-semibold text-accent hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+
+            <div className="flex flex-wrap items-center gap-1 rounded-[10px] border border-rule bg-canvas p-0.5">
+              {DATE_PRESETS.map((p) => {
+                const active = datePreset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => applyDatePreset(p.id)}
+                    className={`rounded-[7px] px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                      active
+                        ? "bg-accent text-accent-ink shadow-card"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {datePreset === "custom" && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="date"
+                aria-label="Order date from"
+                value={dateFrom}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setPage(1);
+                }}
+                className="h-8 rounded-[8px] border border-rule-strong bg-canvas px-2 text-[12px] text-ink"
+              />
+              <span className="text-[11.5px] text-muted">to</span>
+              <input
+                type="date"
+                aria-label="Order date to"
+                value={dateTo}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  setPage(1);
+                }}
+                className="h-8 rounded-[8px] border border-rule-strong bg-canvas px-2 text-[12px] text-ink"
+              />
+            </div>
+          )}
         </div>
       </SurfaceCard>
 
