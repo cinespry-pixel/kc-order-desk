@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowRight, CheckCircle2, Clock, PauseCircle } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { OrderDetailDrawer } from "@/components/order-detail-drawer";
+import { ShopifyLiveWatcher } from "@/components/shopify-live-watcher";
 import { InternalStatusBadge, PriorityTag } from "@/components/status-badge";
 import { useToast } from "@/components/toast-provider";
 import {
@@ -165,6 +166,13 @@ export function StaffWorkspaceView({
       <PageHeader
         eyebrow={`Shared Operations Workbench · Sasi, Nithiya & Kumutha · ${todayIst} (IST)`}
         title={`Order Processing Desk — ${activeStaff?.profile?.full_name || user.full_name}`}
+        badge={
+          <ShopifyLiveWatcher
+            onOrdersChanged={() => {
+              reload();
+            }}
+          />
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex flex-wrap rounded-[10px] border border-rule bg-surface p-0.5 shadow-card">

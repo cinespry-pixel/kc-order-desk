@@ -142,8 +142,15 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Send Update Request" }).click();
     await expect(page.locator("span").filter({ hasText: "Update Requested" }).first()).toBeVisible();
 
-    // Verify Content Creation Studio with reference link & discussion
+    // Verify Content Creation Studio with Instagram Live Counter & reference discussion
     await page.goto("/content");
+    await page.getByRole("button", { name: /Connect Instagram/i }).click();
+    await page.getByPlaceholder("k.chinnaduraico").fill("k.chinnaduraico");
+    await page.getByPlaceholder("e.g. 24500").fill("24500");
+    await page.getByRole("button", { name: "Save & Fetch Live" }).click();
+    await expect(page.getByText("@k.chinnaduraico")).toBeVisible();
+    await expect(page.getByText("24,500")).toBeVisible();
+
     await page.getByRole("button", { name: /New Content Idea/i }).click();
     await page.getByPlaceholder(/Kanchipuram Silk Weaving/i).fill("Festival Brass Lamp Hook");
     await page.getByPlaceholder(/Hook, lighting setup/i).fill("Warm brass close-ups with slow pan");
@@ -156,11 +163,14 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await expect(page.getByText("Login & Logout Time Ledger")).toBeVisible();
     await expect(page.getByText("Online").first()).toBeVisible();
 
-    // Verify Team Chat
+    // Verify Team Chat optimistic send + instant emoji reaction
     await page.goto("/chat");
     await page.getByPlaceholder(/Write a message to your team/i).fill("Shoot starts at 3 PM IST!");
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.getByText("Shoot starts at 3 PM IST!")).toBeVisible();
+    await page.getByRole("button", { name: "Add emoji reaction" }).last().click();
+    await page.getByRole("button", { name: "🔥" }).last().click();
+    await expect(page.locator("button").filter({ hasText: "🔥" }).first()).toBeVisible();
 
     await page.goto("/orders");
     await expect(page.getByText("No matching orders")).toBeVisible();
@@ -175,11 +185,14 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     const buf = await xlsxRes.body();
     expect(buf.subarray(0, 2).toString("utf8")).toBe("PK");
 
-    // Verify Shopify Manual Setup UI
+    // Verify Shopify Manual Setup UI & Auto Live Sync
     await page.goto("/integrations/shopify");
     await expect(page.getByText("Shopify Admin API Credentials")).toBeVisible();
+    await expect(page.getByText("Auto Live Sync")).toBeVisible();
     await expect(page.getByRole("button", { name: "Sync All Previous Orders", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save & Sync All Previous Orders" })).toBeVisible();
+    const liveSyncRes = await page.request.post("/api/integrations/shopify/live-sync", { data: {} });
+    expect(liveSyncRes.status()).toBe(200);
 
     // Verify WhatsApp Manual Integration (config + manual message dispatch)
     await page.goto("/integrations/whatsapp");

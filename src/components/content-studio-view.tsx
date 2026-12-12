@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
+import { InstagramCounter } from "@/components/instagram-counter";
 import { useToast } from "@/components/toast-provider";
 import {
   Button,
@@ -27,6 +28,7 @@ import type {
   ContentIdea,
   ContentReferenceLink,
   ContentStage,
+  InstagramAccountStats,
   Profile,
 } from "@/lib/types";
 
@@ -44,10 +46,14 @@ export function ContentStudioView({
   profiles,
   initialIdeas,
   initialComments,
+  initialInstagramStats,
+  canEditInstagram = false,
 }: {
   profiles: Profile[];
   initialIdeas: ContentIdea[];
   initialComments: ContentComment[];
+  initialInstagramStats: InstagramAccountStats;
+  canEditInstagram?: boolean;
 }) {
   const { pushToast } = useToast();
   const [ideas, setIdeas] = useState(initialIdeas);
@@ -215,6 +221,14 @@ export function ContentStudioView({
           </div>
         }
       />
+
+      <div className="mb-5">
+        <InstagramCounter
+          initialStats={initialInstagramStats}
+          canEdit={canEditInstagram}
+          variant="full"
+        />
+      </div>
 
       {filtered.length === 0 ? (
         <EmptyState

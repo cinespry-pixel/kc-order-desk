@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { OrderDetailDrawer } from "@/components/order-detail-drawer";
+import { ShopifyLiveWatcher } from "@/components/shopify-live-watcher";
 import {
   FulfillmentStatusBadge,
   InternalStatusBadge,
@@ -259,6 +260,11 @@ export function OrderWorkspace({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <ShopifyLiveWatcher
+              onOrdersChanged={() => {
+                reloadOrders();
+              }}
+            />
             <Button variant="secondary" size="sm" onClick={reloadOrders} disabled={reloading}>
               <RefreshCw className={`h-3.5 w-3.5 ${reloading ? "animate-spin text-accent" : ""}`} />
               <span className="hidden sm:inline">Refresh</span>

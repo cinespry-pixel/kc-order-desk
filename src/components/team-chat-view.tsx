@@ -23,6 +23,7 @@ import {
   Search,
   Send,
   Smile,
+  SmilePlus,
   Trash2,
   Upload,
   X,
@@ -41,7 +42,18 @@ const CHANNELS = [
   { key: "urgent-updates", label: "#urgent-updates", desc: "Priority escalations" },
 ];
 
-const QUICK_EMOJIS = ["👍", "❤️", "🔥", "✅", "📦", "🎬", "📸", "🙌", "👏", "💯"];
+const QUICK_EMOJIS = ["👍", "❤️", "🔥", "✅", "😂", "🙌", "📦", "🎬", "📸", "💯"];
+const FAST_REACT_BAR = ["👍", "❤️", "🔥", "✅", "😂", "🙌"];
+
+function computeMessagesDigest(list: ChatMessage[]) {
+  if (list.length === 0) return "empty";
+  return list
+    .map(
+      (m) =>
+        `${m.id}:${m.edited_at || ""}:${m.is_pinned ? 1 : 0}:${JSON.stringify(m.reactions || {})}`
+    )
+    .join("|");
+}
 
 function formatTimeOnly(iso: string) {
   return new Intl.DateTimeFormat("en-IN", {
@@ -93,7 +105,6 @@ export function TeamChatView({
   const [editDraft, setEditDraft] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [typingUsers, setTypingUsers] = useState<Record<string, { name: string; ts: number }>>({});
   const [showScrollBtn, setShowScrollBtn] = useState(false);
@@ -103,7 +114,20 @@ export function TeamChatView({
   const prevLenRef = useRef(initialMessages.length);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const broadcastRef = useRef<{ sendTyping: () => void } | null>(null);
+  const channelCacheRef = useRef<Record<string, ChatMessage[]>>({
+    general: initialMessages,
+  });
+  const activeChannelRef = useRef(activeChannel);
+  activeChannelRef.current = activeChannel;
+  const lastTypingSentRef = useRef(0);
+  const broadcastRef = useRef<{
+    sendTyping: () => void;
+    sendEvent: (event: "new_msg" | "reaction" | "msg_update" | "msg_delete", payload: unknown) => void;
+  } | null>(null);
+
+  const syncChannelCache = useCallback((channelKey: string, nextList: ChatMessage[]) => {
+    channelCacheRef.current[channelKey] = nextList;
+  }, []);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const el = scrollContainerRef.current;
@@ -131,20 +155,36 @@ export function TeamChatView({
         onlineUserIds: string[];
         peerReadAt: Record<string, string>;
       };
-      setMessages(data.messages);
+      syncChannelCache(channelKey, data.messages);
+      if (activeChannelRef.current === channelKey) {
+        setMessages((prev) => {
+          const prevReal = prev.filter((m) => !m.id.startsWith("opt-"));
+          if (computeMessagesDigest(prevReal) === computeMessagesDigest(data.messages)) {
+            const optimistic = prev.filter((m) => m.id.startsWith("opt-"));
+            return optimistic.length === 0 ? prev : [...data.messages, ...optimistic];
+          }
+          return data.messages;
+        });
+      }
       setMeta({
         unreadByChannel: data.unreadByChannel || {},
         onlineUserIds: data.onlineUserIds || [user.id],
         peerReadAt: data.peerReadAt || {},
       });
     }
-  }, [user.id]);
+  }, [syncChannelCache, user.id]);
 
   useEffect(() => {
-    prevLenRef.current = 0;
+    const cached = channelCacheRef.current[activeChannel];
+    if (cached) {
+      prevLenRef.current = cached.length;
+      setMessages(cached);
+    } else {
+      prevLenRef.current = 0;
+    }
     isNearBottomRef.current = true;
     loadChannel(activeChannel, true);
-    const poll = setInterval(() => loadChannel(activeChannel, isNearBottomRef.current), 4000);
+    const poll = setInterval(() => loadChannel(activeChannel, isNearBottomRef.current), 4500);
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return () => clearInterval(poll);
 
@@ -163,14 +203,60 @@ export function TeamChatView({
           [p.userId!]: { name: p.name || "Teammate", ts: Date.now() },
         }));
       })
+      .on("broadcast", { event: "new_msg" }, (payload) => {
+        const incoming = payload.payload as ChatMessage | undefined;
+        if (!incoming?.id || incoming.sender_id === user.id) return;
+        setMessages((prev) => {
+          const next = prev.some((x) => x.id === incoming.id) ? prev : [...prev, incoming];
+          syncChannelCache(activeChannel, next);
+          return next;
+        });
+      })
+      .on("broadcast", { event: "reaction" }, (payload) => {
+        const updated = payload.payload as ChatMessage | undefined;
+        if (!updated?.id) return;
+        setMessages((prev) => {
+          const next = prev.map((m) => (m.id === updated.id ? updated : m));
+          syncChannelCache(activeChannel, next);
+          return next;
+        });
+      })
+      .on("broadcast", { event: "msg_update" }, (payload) => {
+        const updated = payload.payload as ChatMessage | undefined;
+        if (!updated?.id) return;
+        setMessages((prev) => {
+          const next = prev.map((m) => (m.id === updated.id ? updated : m));
+          syncChannelCache(activeChannel, next);
+          return next;
+        });
+      })
+      .on("broadcast", { event: "msg_delete" }, (payload) => {
+        const p = payload.payload as { id?: string } | undefined;
+        if (!p?.id) return;
+        setMessages((prev) => {
+          const next = prev.filter((m) => m.id !== p.id);
+          syncChannelCache(activeChannel, next);
+          return next;
+        });
+      })
       .subscribe();
 
     broadcastRef.current = {
       sendTyping: () => {
+        const now = Date.now();
+        if (now - lastTypingSentRef.current < 1800) return;
+        lastTypingSentRef.current = now;
         rtChannel.send({
           type: "broadcast",
           event: "typing",
           payload: { userId: user.id, name: user.full_name },
+        });
+      },
+      sendEvent: (event, payload) => {
+        rtChannel.send({
+          type: "broadcast",
+          event,
+          payload,
         });
       },
     };
@@ -180,7 +266,7 @@ export function TeamChatView({
       broadcastRef.current = null;
       supabase.removeChannel(rtChannel);
     };
-  }, [activeChannel, loadChannel, user.id, user.full_name]);
+  }, [activeChannel, loadChannel, syncChannelCache, user.id, user.full_name]);
 
   // Prune stale typing indicators every 1.5s
   useEffect(() => {
@@ -274,18 +360,55 @@ export function TeamChatView({
   }
 
   async function handleReaction(messageId: string, emoji: string) {
-    const res = await fetch(`/api/chat/${messageId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "react", emoji }),
+    if (messageId.startsWith("opt-")) return;
+    let snapshot: ChatMessage[] | null = null;
+    const targetChannel = activeChannel;
+
+    // 0ms optimistic toggle for snappy emoji response
+    setMessages((prev) => {
+      snapshot = prev;
+      const next = prev.map((m) => {
+        if (m.id !== messageId) return m;
+        const reactions = { ...(m.reactions || {}) };
+        const users = Array.isArray(reactions[emoji]) ? [...reactions[emoji]] : [];
+        if (users.includes(user.id)) {
+          const filtered = users.filter((id) => id !== user.id);
+          if (filtered.length === 0) delete reactions[emoji];
+          else reactions[emoji] = filtered;
+        } else {
+          reactions[emoji] = [...users, user.id];
+        }
+        return { ...m, reactions };
+      });
+      syncChannelCache(targetChannel, next);
+      return next;
     });
-    if (res.ok) {
+
+    try {
+      const res = await fetch(`/api/chat/${messageId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "react", emoji }),
+      });
+      if (!res.ok) throw new Error("Reaction failed");
       const data = (await res.json()) as { message: ChatMessage };
-      setMessages((prev) => prev.map((m) => (m.id === messageId ? data.message : m)));
+      setMessages((prev) => {
+        const next = prev.map((m) => (m.id === messageId ? data.message : m));
+        syncChannelCache(targetChannel, next);
+        return next;
+      });
+      broadcastRef.current?.sendEvent("reaction", data.message);
+    } catch {
+      if (snapshot) {
+        setMessages(snapshot);
+        syncChannelCache(targetChannel, snapshot);
+      }
+      pushToast("Reaction sync failed", { variant: "error" });
     }
   }
 
   async function handleTogglePin(messageId: string) {
+    if (messageId.startsWith("opt-")) return;
     const res = await fetch(`/api/chat/${messageId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -293,7 +416,12 @@ export function TeamChatView({
     });
     if (res.ok) {
       const data = (await res.json()) as { message: ChatMessage };
-      setMessages((prev) => prev.map((m) => (m.id === messageId ? data.message : m)));
+      setMessages((prev) => {
+        const next = prev.map((m) => (m.id === messageId ? data.message : m));
+        syncChannelCache(activeChannel, next);
+        return next;
+      });
+      broadcastRef.current?.sendEvent("msg_update", data.message);
       pushToast(data.message.is_pinned ? "Message pinned" : "Message unpinned", {
         variant: "info",
       });
@@ -310,7 +438,12 @@ export function TeamChatView({
     });
     if (res.ok) {
       const data = (await res.json()) as { message: ChatMessage };
-      setMessages((prev) => prev.map((m) => (m.id === editingMsg.id ? data.message : m)));
+      setMessages((prev) => {
+        const next = prev.map((m) => (m.id === editingMsg.id ? data.message : m));
+        syncChannelCache(activeChannel, next);
+        return next;
+      });
+      broadcastRef.current?.sendEvent("msg_update", data.message);
       setEditingMsg(null);
       setEditDraft("");
       pushToast("Message edited", { variant: "success" });
@@ -321,9 +454,15 @@ export function TeamChatView({
 
   async function confirmDeleteMessage() {
     if (!deleteTarget) return;
-    const res = await fetch(`/api/chat/${deleteTarget.id}`, { method: "DELETE" });
+    const deletedId = deleteTarget.id;
+    const res = await fetch(`/api/chat/${deletedId}`, { method: "DELETE" });
     if (res.ok) {
-      setMessages((prev) => prev.filter((m) => m.id !== deleteTarget.id));
+      setMessages((prev) => {
+        const next = prev.filter((m) => m.id !== deletedId);
+        syncChannelCache(activeChannel, next);
+        return next;
+      });
+      broadcastRef.current?.sendEvent("msg_delete", { id: deletedId });
       setDeleteTarget(null);
       pushToast("Message deleted", { variant: "info" });
     } else {
@@ -332,47 +471,89 @@ export function TeamChatView({
   }
 
   async function submitMessage() {
-    if ((!body.trim() && !attachment) || sending) return;
+    if (!body.trim() && !attachment) return;
     const trimmed = body.trim() || (attachment ? `Shared file: ${attachment.name}` : "");
-    setSending(true);
+    const targetChannel = activeChannel;
+    const targetDmId = activeDmId;
+    const capturedRefUrl = refUrl.trim() || null;
+    const capturedReply = replyTarget
+      ? {
+          id: replyTarget.id,
+          sender_name: replyTarget.sender_name || "Teammate",
+          body: replyTarget.body.slice(0, 140),
+        }
+      : null;
+    const capturedAttachment = attachment;
+    const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const optimisticMsg: ChatMessage = {
+      id: tempId,
+      channel_key: targetChannel,
+      sender_id: user.id,
+      sender_name: user.full_name,
+      sender_title: user.job_title || user.role_id,
+      sender_initials: user.avatar_initials,
+      recipient_id: targetDmId,
+      body: trimmed,
+      reference_url: capturedRefUrl,
+      reply_to: capturedReply,
+      attachment: capturedAttachment,
+      reactions: {},
+      is_pinned: false,
+      edited_at: null,
+      created_at: new Date().toISOString(),
+    };
+
+    // 0ms optimistic insert + clear composer immediately
+    isNearBottomRef.current = true;
+    setMessages((prev) => {
+      const next = [...prev, optimisticMsg];
+      syncChannelCache(targetChannel, next);
+      return next;
+    });
+    setBody("");
+    setRefUrl("");
+    setShowLinkInput(false);
+    setReplyTarget(null);
+    setAttachment(null);
+    inputRef.current?.focus();
+
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          channel_key: activeChannel,
-          recipient_id: activeDmId,
+          channel_key: targetChannel,
+          recipient_id: targetDmId,
           body: trimmed,
-          reference_url: refUrl.trim() || null,
-          reply_to: replyTarget
-            ? {
-                id: replyTarget.id,
-                sender_name: replyTarget.sender_name || "Teammate",
-                body: replyTarget.body.slice(0, 140),
-              }
-            : null,
-          attachment,
+          reference_url: capturedRefUrl,
+          reply_to: capturedReply,
+          attachment: capturedAttachment,
         }),
       });
       if (!res.ok) throw new Error("Failed to send");
       const data = (await res.json()) as { message?: ChatMessage };
-      isNearBottomRef.current = true;
       if (data.message) {
-        setMessages((prev) =>
-          prev.some((x) => x.id === data.message?.id) ? prev : [...prev, data.message!]
-        );
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((x) => x.id !== tempId);
+          const next = withoutTemp.some((x) => x.id === data.message!.id)
+            ? withoutTemp
+            : [...withoutTemp, data.message!];
+          syncChannelCache(targetChannel, next);
+          return next;
+        });
+        broadcastRef.current?.sendEvent("new_msg", data.message);
       } else {
-        await loadChannel(activeChannel, true);
+        await loadChannel(targetChannel, true);
       }
-      setBody("");
-      setRefUrl("");
-      setShowLinkInput(false);
-      setReplyTarget(null);
-      setAttachment(null);
     } catch {
+      setMessages((prev) => {
+        const next = prev.filter((x) => x.id !== tempId);
+        syncChannelCache(targetChannel, next);
+        return next;
+      });
+      setBody(trimmed);
       pushToast("Message failed to send", { variant: "error" });
-    } finally {
-      setSending(false);
     }
   }
 
@@ -843,9 +1024,10 @@ export function TeamChatView({
                               {reactionEntries.map(([emoji, users]) => {
                                 const reactedByMe = users.includes(user.id);
                                 return (
-                                  <button
+                                  <motion.button
                                     key={emoji}
                                     type="button"
+                                    whileTap={{ scale: 0.86 }}
                                     onClick={() => handleReaction(m.id, emoji)}
                                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] transition-colors ${
                                       reactedByMe
@@ -855,21 +1037,54 @@ export function TeamChatView({
                                   >
                                     <span>{emoji}</span>
                                     <span className="tabular-nums">{users.length}</span>
-                                  </button>
+                                  </motion.button>
                                 );
                               })}
 
-                              <div className="hidden items-center gap-0.5 rounded-[10px] border border-rule bg-surface p-0.5 shadow-sm group-hover:inline-flex">
-                                {["👍", "❤️", "✅", "🔥"].map((emoji) => (
+                              <Popover.Root>
+                                <Popover.Trigger asChild>
                                   <button
+                                    type="button"
+                                    disabled={m.id.startsWith("opt-")}
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-transparent text-muted transition-colors hover:border-rule hover:bg-surface hover:text-ink disabled:opacity-40"
+                                    aria-label="Add emoji reaction"
+                                    title="React"
+                                  >
+                                    <SmilePlus className="h-3.5 w-3.5" />
+                                  </button>
+                                </Popover.Trigger>
+                                <Popover.Portal>
+                                  <Popover.Content
+                                    side="top"
+                                    sideOffset={4}
+                                    className="z-50 flex flex-wrap gap-1 rounded-[12px] border border-rule-strong bg-surface p-1.5 shadow-modal"
+                                  >
+                                    {QUICK_EMOJIS.map((emoji) => (
+                                      <button
+                                        key={emoji}
+                                        type="button"
+                                        onClick={() => handleReaction(m.id, emoji)}
+                                        className="rounded-[8px] px-2 py-1 text-[15px] transition-transform hover:scale-110 hover:bg-panel active:scale-95"
+                                      >
+                                        {emoji}
+                                      </button>
+                                    ))}
+                                  </Popover.Content>
+                                </Popover.Portal>
+                              </Popover.Root>
+
+                              <div className="hidden items-center gap-0.5 rounded-[10px] border border-rule bg-surface p-0.5 shadow-sm group-hover:inline-flex">
+                                {FAST_REACT_BAR.map((emoji) => (
+                                  <motion.button
                                     key={emoji}
                                     type="button"
+                                    whileTap={{ scale: 0.85 }}
                                     onClick={() => handleReaction(m.id, emoji)}
-                                    className="rounded-[6px] px-1.5 py-0.5 text-[12px] hover:bg-panel"
+                                    className="rounded-[6px] px-1.5 py-0.5 text-[12px] transition-transform hover:scale-110 hover:bg-panel"
                                     title={`React ${emoji}`}
                                   >
                                     {emoji}
-                                  </button>
+                                  </motion.button>
                                 ))}
                                 <button
                                   type="button"
@@ -1139,7 +1354,7 @@ export function TeamChatView({
                   type="submit"
                   variant="primary"
                   size="md"
-                  disabled={sending || (!body.trim() && !attachment)}
+                  disabled={!body.trim() && !attachment}
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>Send</span>

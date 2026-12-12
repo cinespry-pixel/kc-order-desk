@@ -183,6 +183,8 @@ export interface ShopifyStore {
   has_client_secret?: boolean;
   has_webhook_secret?: boolean;
   token_expires_at?: string | null;
+  auto_live_sync?: boolean;
+  sync_interval_seconds?: number;
 }
 
 export interface SyncLog {
@@ -530,4 +532,20 @@ export interface ChatMessage {
   reply_to?: ChatReplyRef | null;
   reactions?: Record<string, string[]>;
   attachment?: ChatAttachment | null;
+}
+
+export interface InstagramAccountStats {
+  username: string;
+  ig_user_id: string;
+  has_access_token: boolean;
+  display_name: string | null;
+  profile_picture_url: string | null;
+  followers_count: number | null;
+  previous_followers_count: number | null;
+  follows_count: number | null;
+  media_count: number | null;
+  source: "graph_api" | "public_profile" | "manual" | "unconfigured";
+  auto_refresh: boolean;
+  last_synced_at: string | null;
+  last_error: string | null;
 }

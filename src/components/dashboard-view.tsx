@@ -25,6 +25,8 @@ import {
   InternalStatusBadge,
   PriorityTag,
 } from "@/components/status-badge";
+import { InstagramCounter } from "@/components/instagram-counter";
+import { ShopifyLiveWatcher } from "@/components/shopify-live-watcher";
 import { useToast } from "@/components/toast-provider";
 import {
   AnimatedNumber,
@@ -36,13 +38,15 @@ import {
   UserAvatar,
 } from "@/components/ui/primitives";
 import { formatIstDateTime, formatPendingDuration, shiftIstDateDays } from "@/lib/timezone";
-import type { DashboardMetrics, UserRole } from "@/lib/types";
+import type { DashboardMetrics, InstagramAccountStats, UserRole } from "@/lib/types";
 
 export function DashboardView({
   initialMetrics,
+  initialInstagramStats,
   userRole,
 }: {
   initialMetrics: DashboardMetrics;
+  initialInstagramStats?: InstagramAccountStats;
   userRole: UserRole;
 }) {
   const { pushToast } = useToast();
@@ -160,6 +164,13 @@ export function DashboardView({
       <PageHeader
         eyebrow={`Operations Overview · Business Date ${metrics.business_date_ist} (IST)`}
         title="Fulfillment & Dispatch Overview"
+        badge={
+          <ShopifyLiveWatcher
+            onOrdersChanged={() => {
+              refreshDashboard();
+            }}
+          />
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center rounded-[10px] border border-rule bg-surface p-0.5 shadow-card">
@@ -569,6 +580,15 @@ export function DashboardView({
               )}
             </div>
           </SurfaceCard>
+
+          {/* Instagram Live Counter */}
+          {initialInstagramStats && (
+            <InstagramCounter
+              initialStats={initialInstagramStats}
+              canEdit={["team_lead", "ecommerce_manager", "creative_staff"].includes(userRole)}
+              variant="compact"
+            />
+          )}
 
           {/* Integration Health */}
           <SurfaceCard padding="none">

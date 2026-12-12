@@ -29,6 +29,9 @@ import {
   testShopifyConnection,
   verifyShopifyOAuthHmac,
 } from "@/lib/integrations/shopify";
+import {
+  fetchInstagramLiveStats,
+} from "@/lib/integrations/instagram";
 import { getIstBusinessDate, getIstTimeHHMM, isWorkingDayIst } from "@/lib/timezone";
 import type {
   ApplicationSettings,
@@ -43,6 +46,7 @@ import type {
   EscalationHistoryItem,
   EscalationRule,
   HoldReasonCode,
+  InstagramAccountStats,
   InternalNote,
   InternalOrderStatus,
   NotificationQueueItem,
@@ -891,7 +895,11 @@ export async function getIntegrationsAndSettings(session: SessionContext): Promi
     const { readDevState } = await getDevLib();
     const state = readDevState();
     return {
-      shopifyStore: state.shopifyStore,
+      shopifyStore: {
+        ...state.shopifyStore,
+        auto_live_sync: state.shopifyStore.auto_live_sync ?? true,
+        sync_interval_seconds: state.shopifyStore.sync_interval_seconds ?? 45,
+      },
       syncLogs: state.syncLogs,
       webhookEvents: state.webhookEvents,
       recipients: state.recipients,
@@ -947,6 +955,11 @@ export async function getIntegrationsAndSettings(session: SessionContext): Promi
           secRow.webhook_secret || secRow.client_secret || process.env.SHOPIFY_WEBHOOK_SECRET
         ),
         token_expires_at: (secRow.token_expires_at as string | null) || null,
+        auto_live_sync: secRow.auto_live_sync !== false,
+        sync_interval_seconds:
+          typeof secRow.sync_interval_seconds === "number"
+            ? secRow.sync_interval_seconds
+            : 45,
       }
     : null;
 
@@ -1195,6 +1208,8 @@ export async function saveShopifyManualConfig(
     client_secret?: string;
     admin_token?: string;
     webhook_secret?: string;
+    auto_live_sync?: boolean;
+    sync_interval_seconds?: number;
   }
 ) {
   if (session.user.role_id !== "team_lead") {
@@ -1206,6 +1221,14 @@ export async function saveShopifyManualConfig(
   if (session.isDevFixture) {
     const { readDevState, writeDevState, newUuid } = await getDevLib();
     const state = readDevState();
+    const autoLiveSync =
+      input.auto_live_sync !== undefined
+        ? input.auto_live_sync
+        : state.shopifyStore.auto_live_sync ?? true;
+    const syncIntervalSeconds =
+      input.sync_interval_seconds !== undefined
+        ? input.sync_interval_seconds
+        : state.shopifyStore.sync_interval_seconds ?? 45;
     state.shopifySecrets = {
       ...state.shopifySecrets,
       auth_mode: mode,
@@ -1219,6 +1242,8 @@ export async function saveShopifyManualConfig(
       webhook_secret: input.webhook_secret
         ? input.webhook_secret
         : state.shopifySecrets.webhook_secret,
+      auto_live_sync: autoLiveSync,
+      sync_interval_seconds: syncIntervalSeconds,
     };
     state.shopifyStore = {
       ...state.shopifyStore,
@@ -1226,6 +1251,8 @@ export async function saveShopifyManualConfig(
       shop_domain: input.shop_domain,
       api_version: input.api_version,
       auth_mode: mode,
+      auto_live_sync: autoLiveSync,
+      sync_interval_seconds: syncIntervalSeconds,
       has_admin_token: Boolean(state.shopifySecrets.admin_token),
       has_client_id: Boolean(state.shopifySecrets.client_id),
       has_client_secret: Boolean(state.shopifySecrets.client_secret),
@@ -1265,12 +1292,12 @@ export async function saveShopifyManualConfig(
     .select("value")
     .eq("key", "shopify_secrets")
     .maybeSingle();
-  const prev = (existing?.value || {}) as Record<string, string>;
+  const prev = (existing?.value || {}) as Record<string, unknown>;
 
-  const nextClientId = input.client_id || prev.client_id || "";
-  const nextClientSecret = input.client_secret || prev.client_secret || "";
-  let nextAdminToken = input.admin_token || prev.admin_token || "";
-  let tokenExpiresAt: string | null = prev.token_expires_at || null;
+  const nextClientId = input.client_id || (prev.client_id as string) || "";
+  const nextClientSecret = input.client_secret || (prev.client_secret as string) || "";
+  let nextAdminToken = input.admin_token || (prev.admin_token as string) || "";
+  let tokenExpiresAt: string | null = (prev.token_expires_at as string | null) || null;
 
   if (mode === "client_credentials" && nextClientId && nextClientSecret && !input.admin_token) {
     const minted = await exchangeShopifyClientCredentials(
@@ -1282,6 +1309,17 @@ export async function saveShopifyManualConfig(
     tokenExpiresAt = minted.expires_at || null;
   }
 
+  const autoLiveSync =
+    input.auto_live_sync !== undefined
+      ? input.auto_live_sync
+      : prev.auto_live_sync !== false;
+  const syncIntervalSeconds =
+    input.sync_interval_seconds !== undefined
+      ? input.sync_interval_seconds
+      : typeof prev.sync_interval_seconds === "number"
+        ? prev.sync_interval_seconds
+        : 45;
+
   const nextSecrets = {
     auth_mode: mode,
     shop_domain: input.shop_domain,
@@ -1289,9 +1327,11 @@ export async function saveShopifyManualConfig(
     client_id: nextClientId,
     client_secret: nextClientSecret,
     admin_token: nextAdminToken,
-    refresh_token: prev.refresh_token || "",
+    refresh_token: (prev.refresh_token as string) || "",
     token_expires_at: tokenExpiresAt,
-    webhook_secret: input.webhook_secret || prev.webhook_secret || nextClientSecret || "",
+    webhook_secret: input.webhook_secret || (prev.webhook_secret as string) || nextClientSecret || "",
+    auto_live_sync: autoLiveSync,
+    sync_interval_seconds: syncIntervalSeconds,
   };
   await admin.from("application_settings").upsert({
     key: "shopify_secrets",
@@ -1327,6 +1367,8 @@ export async function saveShopifyManualConfig(
     has_client_secret: Boolean(nextSecrets.client_secret),
     has_webhook_secret: Boolean(nextSecrets.webhook_secret),
     token_expires_at: tokenExpiresAt,
+    auto_live_sync: autoLiveSync,
+    sync_interval_seconds: syncIntervalSeconds,
   };
 }
 
@@ -1898,6 +1940,7 @@ export async function runOperationalCronTick(isDev: boolean): Promise<{
   allocatedCount: number;
   escalationsTriggered: number;
   schedulesDispatched: string[];
+  shopifySynced?: number;
 }> {
   const now = new Date();
   const istTime = getIstTimeHHMM(now);
@@ -1964,6 +2007,13 @@ export async function runOperationalCronTick(isDev: boolean): Promise<{
     }
 
     writeDevState(refreshed);
+    let shopifySynced = 0;
+    try {
+      const liveRes = await runShopifyLiveSyncIfDue(null, true, false);
+      shopifySynced = liveRes.upserted;
+    } catch {
+      shopifySynced = 0;
+    }
     return {
       istTime,
       istDate,
@@ -1971,7 +2021,16 @@ export async function runOperationalCronTick(isDev: boolean): Promise<{
       allocatedCount,
       escalationsTriggered: escalations.length,
       schedulesDispatched,
+      shopifySynced,
     };
+  }
+
+  let shopifySynced = 0;
+  try {
+    const liveRes = await runShopifyLiveSyncIfDue(null, false, false);
+    shopifySynced = liveRes.upserted;
+  } catch {
+    shopifySynced = 0;
   }
 
   return {
@@ -1981,6 +2040,7 @@ export async function runOperationalCronTick(isDev: boolean): Promise<{
     allocatedCount: 0,
     escalationsTriggered: 0,
     schedulesDispatched: [],
+    shopifySynced,
   };
 }
 
@@ -3038,4 +3098,512 @@ export async function getShellNavCounts(
     notifications: updateRequests || 0,
     pendingTasks: pendingTasks || 0,
   };
+}
+
+let shopifyLiveSyncInFlight: Promise<{
+  triggered: boolean;
+  skippedReason?: string;
+  fetched: number;
+  upserted: number;
+  last_sync_at: string | null;
+  auto_live_sync: boolean;
+  sync_interval_seconds: number;
+}> | null = null;
+
+export async function runShopifyLiveSyncIfDue(
+  actorId: string | null,
+  isDev: boolean,
+  force = false
+): Promise<{
+  triggered: boolean;
+  skippedReason?: string;
+  fetched: number;
+  upserted: number;
+  last_sync_at: string | null;
+  auto_live_sync: boolean;
+  sync_interval_seconds: number;
+}> {
+  if (shopifyLiveSyncInFlight) {
+    return shopifyLiveSyncInFlight;
+  }
+
+  shopifyLiveSyncInFlight = (async () => {
+    let autoLiveSync = true;
+    let syncIntervalSeconds = 45;
+    let lastSyncAt: string | null = null;
+
+    if (isDev) {
+      const { readDevState } = await getDevLib();
+      const state = readDevState();
+      autoLiveSync = state.shopifyStore.auto_live_sync ?? true;
+      syncIntervalSeconds = Math.max(15, state.shopifyStore.sync_interval_seconds ?? 45);
+      lastSyncAt = state.shopifyStore.last_sync_at || null;
+    } else {
+      const admin = createSupabaseAdminClient();
+      if (admin) {
+        const [{ data: store }, { data: sec }] = await Promise.all([
+          admin
+            .from("shopify_stores")
+            .select("last_sync_at")
+            .eq("is_primary", true)
+            .maybeSingle(),
+          admin
+            .from("application_settings")
+            .select("value")
+            .eq("key", "shopify_secrets")
+            .maybeSingle(),
+        ]);
+        const secVal = (sec?.value || {}) as Record<string, unknown>;
+        autoLiveSync = secVal.auto_live_sync !== false;
+        syncIntervalSeconds = Math.max(
+          15,
+          typeof secVal.sync_interval_seconds === "number" ? secVal.sync_interval_seconds : 45
+        );
+        lastSyncAt = (store?.last_sync_at as string | null) || null;
+      }
+    }
+
+    if (!force && !autoLiveSync) {
+      return {
+        triggered: false,
+        skippedReason: "auto_live_sync_disabled",
+        fetched: 0,
+        upserted: 0,
+        last_sync_at: lastSyncAt,
+        auto_live_sync: autoLiveSync,
+        sync_interval_seconds: syncIntervalSeconds,
+      };
+    }
+
+    const cfg = await getEffectiveShopifyConfig(isDev);
+    if (!cfg) {
+      return {
+        triggered: false,
+        skippedReason: "unconfigured",
+        fetched: 0,
+        upserted: 0,
+        last_sync_at: lastSyncAt,
+        auto_live_sync: autoLiveSync,
+        sync_interval_seconds: syncIntervalSeconds,
+      };
+    }
+
+    if (!force && lastSyncAt) {
+      const elapsedMs = Date.now() - new Date(lastSyncAt).getTime();
+      if (elapsedMs < syncIntervalSeconds * 1000) {
+        return {
+          triggered: false,
+          skippedReason: "debounced",
+          fetched: 0,
+          upserted: 0,
+          last_sync_at: lastSyncAt,
+          auto_live_sync: autoLiveSync,
+          sync_interval_seconds: syncIntervalSeconds,
+        };
+      }
+    }
+
+    const result = await runShopifySync(actorId, "incremental", isDev);
+    return {
+      triggered: true,
+      fetched: result.fetched,
+      upserted: result.upserted,
+      last_sync_at: new Date().toISOString(),
+      auto_live_sync: autoLiveSync,
+      sync_interval_seconds: syncIntervalSeconds,
+    };
+  })();
+
+  try {
+    return await shopifyLiveSyncInFlight;
+  } finally {
+    shopifyLiveSyncInFlight = null;
+  }
+}
+
+const DEFAULT_INSTAGRAM_STATS: InstagramAccountStats = {
+  username: "",
+  ig_user_id: "",
+  has_access_token: false,
+  display_name: "K. Chinnadurai & Co",
+  profile_picture_url: null,
+  followers_count: null,
+  previous_followers_count: null,
+  follows_count: null,
+  media_count: null,
+  source: "unconfigured",
+  auto_refresh: true,
+  last_synced_at: null,
+  last_error: null,
+};
+
+function sanitizeInstagramStats(
+  raw?: Partial<InstagramAccountStats> & { access_token?: string }
+): InstagramAccountStats {
+  const merged = { ...DEFAULT_INSTAGRAM_STATS, ...(raw || {}) };
+  return {
+    username: merged.username,
+    ig_user_id: merged.ig_user_id,
+    has_access_token: Boolean(raw?.access_token || merged.has_access_token),
+    display_name: merged.display_name,
+    profile_picture_url: merged.profile_picture_url,
+    followers_count: merged.followers_count,
+    previous_followers_count: merged.previous_followers_count,
+    follows_count: merged.follows_count,
+    media_count: merged.media_count,
+    source: merged.source,
+    auto_refresh: merged.auto_refresh,
+    last_synced_at: merged.last_synced_at,
+    last_error: merged.last_error,
+  };
+}
+
+export async function getInstagramStats(
+  session: SessionContext
+): Promise<InstagramAccountStats> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    return sanitizeInstagramStats(state.instagramState);
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) return DEFAULT_INSTAGRAM_STATS;
+
+  const { data } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "instagram_account")
+    .maybeSingle();
+
+  return sanitizeInstagramStats(
+    (data?.value as Partial<InstagramAccountStats> & { access_token?: string }) || undefined
+  );
+}
+
+export async function saveInstagramConfig(
+  session: SessionContext,
+  input: {
+    username?: string;
+    ig_user_id?: string;
+    access_token?: string;
+    followers_count?: number | null;
+    auto_refresh?: boolean;
+  }
+): Promise<InstagramAccountStats> {
+  if (!["team_lead", "ecommerce_manager", "creative_staff"].includes(session.user.role_id)) {
+    throw new Error("Only Team Lead, Ecommerce Manager, or Creative Staff can configure Instagram");
+  }
+
+  const normalizedUsername =
+    input.username !== undefined ? input.username.trim().replace(/^@+/, "") : undefined;
+  const normalizedIgId = input.ig_user_id !== undefined ? input.ig_user_id.trim() : undefined;
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState } = await getDevLib();
+    const state = readDevState();
+    const prev = state.instagramState || { ...DEFAULT_INSTAGRAM_STATS, access_token: "" };
+    const nextToken =
+      input.access_token !== undefined && input.access_token.trim() !== ""
+        ? input.access_token.trim()
+        : prev.access_token || "";
+    const nextUsername = normalizedUsername ?? prev.username;
+    const nextIgId = normalizedIgId ?? prev.ig_user_id;
+    const nextAuto = input.auto_refresh ?? prev.auto_refresh ?? true;
+
+    let nextFollowers = prev.followers_count;
+    let nextPrevFollowers = prev.previous_followers_count;
+    let nextFollows = prev.follows_count;
+    let nextMedia = prev.media_count;
+    let nextDisplayName = prev.display_name || "K. Chinnadurai & Co";
+    let nextAvatar = prev.profile_picture_url;
+    let nextSource = prev.source;
+    let nextError: string | null = null;
+    let nextSyncedAt = prev.last_synced_at;
+
+    if (nextUsername || (nextIgId && nextToken)) {
+      const live = await fetchInstagramLiveStats({
+        username: nextUsername,
+        igUserId: nextIgId,
+        accessToken: nextToken,
+      });
+      if (typeof live.followers_count === "number") {
+        if (prev.followers_count !== null && prev.followers_count !== live.followers_count) {
+          nextPrevFollowers = prev.followers_count;
+        }
+        nextFollowers = live.followers_count;
+        nextFollows = live.follows_count ?? nextFollows;
+        nextMedia = live.media_count ?? nextMedia;
+        nextDisplayName = live.display_name || nextDisplayName;
+        nextAvatar = live.profile_picture_url || nextAvatar;
+        nextSource =
+          live.source === "graph_api" || live.source === "public_profile"
+            ? live.source
+            : nextSource;
+        nextSyncedAt = new Date().toISOString();
+        nextError = null;
+      } else {
+        nextError = live.error ?? null;
+      }
+    }
+
+    if (
+      input.followers_count !== undefined &&
+      input.followers_count !== null &&
+      (nextSource === "unconfigured" || nextSource === "manual" || nextFollowers === null)
+    ) {
+      if (prev.followers_count !== null && prev.followers_count !== input.followers_count) {
+        nextPrevFollowers = prev.followers_count;
+      }
+      nextFollowers = input.followers_count;
+      nextSource = "manual";
+      nextSyncedAt = new Date().toISOString();
+    }
+
+    state.instagramState = {
+      username: nextUsername,
+      ig_user_id: nextIgId,
+      has_access_token: Boolean(nextToken),
+      display_name: nextDisplayName,
+      profile_picture_url: nextAvatar,
+      followers_count: nextFollowers,
+      previous_followers_count: nextPrevFollowers,
+      follows_count: nextFollows,
+      media_count: nextMedia,
+      source: nextSource,
+      auto_refresh: nextAuto,
+      last_synced_at: nextSyncedAt,
+      last_error: nextError,
+      access_token: nextToken,
+    };
+    writeDevState(state);
+    return sanitizeInstagramStats(state.instagramState);
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+
+  const { data: existingRow } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "instagram_account")
+    .maybeSingle();
+
+  const prev = (existingRow?.value || {}) as Partial<InstagramAccountStats> & {
+    access_token?: string;
+  };
+  const nextToken =
+    input.access_token !== undefined && input.access_token.trim() !== ""
+      ? input.access_token.trim()
+      : prev.access_token || "";
+  const nextUsername = normalizedUsername ?? prev.username ?? "";
+  const nextIgId = normalizedIgId ?? prev.ig_user_id ?? "";
+  const nextAuto = input.auto_refresh ?? prev.auto_refresh ?? true;
+
+  let nextFollowers = prev.followers_count ?? null;
+  let nextPrevFollowers = prev.previous_followers_count ?? null;
+  let nextFollows = prev.follows_count ?? null;
+  let nextMedia = prev.media_count ?? null;
+  let nextDisplayName = prev.display_name || "K. Chinnadurai & Co";
+  let nextAvatar = prev.profile_picture_url ?? null;
+  let nextSource: InstagramAccountStats["source"] = prev.source || "unconfigured";
+  let nextError: string | null = null;
+  let nextSyncedAt = prev.last_synced_at ?? null;
+
+  if (nextUsername || (nextIgId && nextToken)) {
+    const live = await fetchInstagramLiveStats({
+      username: nextUsername,
+      igUserId: nextIgId,
+      accessToken: nextToken,
+    });
+    if (typeof live.followers_count === "number") {
+      if (prev.followers_count !== null && prev.followers_count !== undefined && prev.followers_count !== live.followers_count) {
+        nextPrevFollowers = prev.followers_count;
+      }
+      nextFollowers = live.followers_count;
+      nextFollows = live.follows_count ?? nextFollows;
+      nextMedia = live.media_count ?? nextMedia;
+      nextDisplayName = live.display_name || nextDisplayName;
+      nextAvatar = live.profile_picture_url || nextAvatar;
+      nextSource =
+        live.source === "graph_api" || live.source === "public_profile"
+          ? live.source
+          : nextSource;
+      nextSyncedAt = new Date().toISOString();
+      nextError = null;
+    } else {
+      nextError = live.error ?? null;
+    }
+  }
+
+  if (
+    input.followers_count !== undefined &&
+    input.followers_count !== null &&
+    (nextSource === "unconfigured" || nextSource === "manual" || nextFollowers === null)
+  ) {
+    if (prev.followers_count !== null && prev.followers_count !== undefined && prev.followers_count !== input.followers_count) {
+      nextPrevFollowers = prev.followers_count;
+    }
+    nextFollowers = input.followers_count;
+    nextSource = "manual";
+    nextSyncedAt = new Date().toISOString();
+  }
+
+  const stored = {
+    username: nextUsername,
+    ig_user_id: nextIgId,
+    has_access_token: Boolean(nextToken),
+    display_name: nextDisplayName,
+    profile_picture_url: nextAvatar,
+    followers_count: nextFollowers,
+    previous_followers_count: nextPrevFollowers,
+    follows_count: nextFollows,
+    media_count: nextMedia,
+    source: nextSource,
+    auto_refresh: nextAuto,
+    last_synced_at: nextSyncedAt,
+    last_error: nextError,
+    access_token: nextToken,
+  };
+
+  await admin.from("application_settings").upsert({
+    key: "instagram_account",
+    value: stored,
+    updated_by: session.user.id,
+  });
+
+  return sanitizeInstagramStats(stored);
+}
+
+export async function refreshInstagramStats(
+  session: SessionContext,
+  force = false
+): Promise<InstagramAccountStats> {
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState } = await getDevLib();
+    const state = readDevState();
+    const prev = state.instagramState || { ...DEFAULT_INSTAGRAM_STATS, access_token: "" };
+    if (!prev.username && !(prev.ig_user_id && prev.access_token)) {
+      return sanitizeInstagramStats(prev);
+    }
+    if (!force && prev.last_synced_at) {
+      const elapsedMs = Date.now() - new Date(prev.last_synced_at).getTime();
+      if (elapsedMs < 60_000) {
+        return sanitizeInstagramStats(prev);
+      }
+    }
+    const live = await fetchInstagramLiveStats({
+      username: prev.username,
+      igUserId: prev.ig_user_id,
+      accessToken: prev.access_token,
+    });
+    if (typeof live.followers_count === "number") {
+      const nextPrev =
+        prev.followers_count !== null && prev.followers_count !== live.followers_count
+          ? prev.followers_count
+          : prev.previous_followers_count;
+      state.instagramState = {
+        ...prev,
+        display_name: live.display_name || prev.display_name,
+        profile_picture_url: live.profile_picture_url || prev.profile_picture_url,
+        followers_count: live.followers_count,
+        previous_followers_count: nextPrev,
+        follows_count: live.follows_count ?? prev.follows_count,
+        media_count: live.media_count ?? prev.media_count,
+        source:
+          live.source === "graph_api" || live.source === "public_profile"
+            ? live.source
+            : prev.source,
+        last_synced_at: new Date().toISOString(),
+        last_error: null,
+      };
+    } else {
+      state.instagramState = {
+        ...prev,
+        last_synced_at: new Date().toISOString(),
+        last_error: live.error ?? null,
+      };
+    }
+    writeDevState(state);
+    return sanitizeInstagramStats(state.instagramState);
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) return DEFAULT_INSTAGRAM_STATS;
+
+  const { data: existingRow } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "instagram_account")
+    .maybeSingle();
+
+  const prev = (existingRow?.value || {}) as Partial<InstagramAccountStats> & {
+    access_token?: string;
+  };
+  if (!prev.username && !(prev.ig_user_id && prev.access_token)) {
+    return sanitizeInstagramStats(prev);
+  }
+  if (!force && prev.last_synced_at) {
+    const elapsedMs = Date.now() - new Date(prev.last_synced_at).getTime();
+    if (elapsedMs < 60_000) {
+      return sanitizeInstagramStats(prev);
+    }
+  }
+
+  const live = await fetchInstagramLiveStats({
+    username: prev.username,
+    igUserId: prev.ig_user_id,
+    accessToken: prev.access_token,
+  });
+
+  const nextStored: InstagramAccountStats & { access_token?: string } =
+    typeof live.followers_count === "number"
+      ? {
+          username: prev.username ?? "",
+          ig_user_id: prev.ig_user_id ?? "",
+          has_access_token: Boolean(prev.access_token || prev.has_access_token),
+          display_name: live.display_name || prev.display_name || "K. Chinnadurai & Co",
+          profile_picture_url: live.profile_picture_url || prev.profile_picture_url || null,
+          followers_count: live.followers_count,
+          previous_followers_count:
+            prev.followers_count !== null &&
+            prev.followers_count !== undefined &&
+            prev.followers_count !== live.followers_count
+              ? prev.followers_count
+              : prev.previous_followers_count ?? null,
+          follows_count: live.follows_count ?? prev.follows_count ?? null,
+          media_count: live.media_count ?? prev.media_count ?? null,
+          source:
+            live.source === "graph_api" || live.source === "public_profile"
+              ? live.source
+              : prev.source || "unconfigured",
+          auto_refresh: prev.auto_refresh ?? true,
+          last_synced_at: new Date().toISOString(),
+          last_error: null,
+          access_token: prev.access_token,
+        }
+      : {
+          username: prev.username ?? "",
+          ig_user_id: prev.ig_user_id ?? "",
+          has_access_token: Boolean(prev.access_token || prev.has_access_token),
+          display_name: prev.display_name || "K. Chinnadurai & Co",
+          profile_picture_url: prev.profile_picture_url ?? null,
+          followers_count: prev.followers_count ?? null,
+          previous_followers_count: prev.previous_followers_count ?? null,
+          follows_count: prev.follows_count ?? null,
+          media_count: prev.media_count ?? null,
+          source: prev.source || "unconfigured",
+          auto_refresh: prev.auto_refresh ?? true,
+          last_synced_at: new Date().toISOString(),
+          last_error: live.error ?? null,
+          access_token: prev.access_token,
+        };
+
+  await admin.from("application_settings").upsert({
+    key: "instagram_account",
+    value: nextStored,
+    updated_by: session.user.id,
+  });
+
+  return sanitizeInstagramStats(nextStored);
 }

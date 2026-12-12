@@ -12,6 +12,7 @@ import type {
   ContentIdea,
   EscalationHistoryItem,
   EscalationRule,
+  InstagramAccountStats,
   InternalNote,
   NotificationQueueItem,
   NotificationRecipient,
@@ -65,6 +66,8 @@ export interface DevFixtureState {
     token_expires_at?: string | null;
     webhook_secret: string;
     api_version: string;
+    auto_live_sync?: boolean;
+    sync_interval_seconds?: number;
   };
   whatsappSecrets: {
     phone_number_id: string;
@@ -72,6 +75,9 @@ export interface DevFixtureState {
     access_token: string;
     verify_token: string;
     app_secret: string;
+  };
+  instagramState?: InstagramAccountStats & {
+    access_token?: string;
   };
 }
 
@@ -545,6 +551,8 @@ function buildInitialDevState(): DevFixtureState {
     webhook_verified: false,
     has_admin_token: false,
     has_webhook_secret: false,
+    auto_live_sync: true,
+    sync_interval_seconds: 45,
   };
 
   const shopifySecrets = {
@@ -557,6 +565,8 @@ function buildInitialDevState(): DevFixtureState {
     token_expires_at: null,
     webhook_secret: "",
     api_version: "2026-01",
+    auto_live_sync: true,
+    sync_interval_seconds: 45,
   };
 
   const settings: ApplicationSettings = {
@@ -629,6 +639,22 @@ function buildInitialDevState(): DevFixtureState {
     chatReadState: {},
     shopifySecrets,
     whatsappSecrets,
+    instagramState: {
+      username: "",
+      ig_user_id: "",
+      has_access_token: false,
+      display_name: "K. Chinnadurai & Co",
+      profile_picture_url: null,
+      followers_count: null,
+      previous_followers_count: null,
+      follows_count: null,
+      media_count: null,
+      source: "unconfigured",
+      auto_refresh: true,
+      last_synced_at: null,
+      last_error: null,
+      access_token: "",
+    },
   };
 }
 

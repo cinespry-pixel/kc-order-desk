@@ -231,6 +231,21 @@ export const shopifyConfigSchema = z.object({
   admin_token: z.string().trim().optional(),
   webhook_secret: z.string().trim().optional(),
   sync_all_previous: z.boolean().optional().default(false),
+  auto_live_sync: z.boolean().optional(),
+  sync_interval_seconds: z.number().int().min(15).max(3600).optional(),
+});
+
+export const instagramConfigSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .transform((s) => s.replace(/^@/, "").toLowerCase())
+    .pipe(z.string().min(1, "Enter Instagram username").max(60)),
+  ig_user_id: z.string().trim().max(80).optional(),
+  access_token: z.string().trim().max(500).optional(),
+  followers_count: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  auto_refresh: z.boolean().optional().default(true),
+  sync_now: z.boolean().optional().default(true),
 });
 
 export const whatsappSendSchema = z.object({

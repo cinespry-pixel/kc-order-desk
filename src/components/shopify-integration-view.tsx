@@ -72,6 +72,12 @@ export function ShopifyIntegrationView({
     Boolean(initialStore?.has_client_secret)
   );
   const [syncAllPrevious, setSyncAllPrevious] = useState(true);
+  const [autoLiveSync, setAutoLiveSync] = useState(
+    initialStore?.auto_live_sync !== false
+  );
+  const [syncIntervalSeconds, setSyncIntervalSeconds] = useState<number>(
+    initialStore?.sync_interval_seconds ?? 45
+  );
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(
     initialStore?.last_sync_at || null
   );
@@ -153,6 +159,8 @@ export function ShopifyIntegrationView({
           admin_token: adminToken || undefined,
           webhook_secret: webhookSecret || undefined,
           sync_all_previous: authMode === "oauth" ? false : syncAllPrevious,
+          auto_live_sync: autoLiveSync,
+          sync_interval_seconds: syncIntervalSeconds,
         }),
       });
       const data = (await res.json()) as {
@@ -447,6 +455,36 @@ export function ShopifyIntegrationView({
                 </span>
               </label>
             )}
+
+            <div className="flex flex-col gap-2 rounded-[10px] border border-rule bg-panel/50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <label className="flex items-center gap-2.5 text-[12.5px]">
+                <input
+                  type="checkbox"
+                  disabled={!isLead}
+                  checked={autoLiveSync}
+                  onChange={(e) => setAutoLiveSync(e.target.checked)}
+                />
+                <span>
+                  <strong>Auto Live Sync</strong> (background incremental sync &amp; instant order updates)
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-[11.5px] text-muted">Interval</span>
+                <select
+                  disabled={!isLead || !autoLiveSync}
+                  value={syncIntervalSeconds}
+                  onChange={(e) => setSyncIntervalSeconds(Number(e.target.value))}
+                  aria-label="Shopify live sync interval"
+                  className="h-8 rounded-[8px] border border-rule-strong bg-canvas px-2 text-[12px] disabled:opacity-60"
+                >
+                  <option value={30}>Every 30s</option>
+                  <option value={45}>Every 45s</option>
+                  <option value={60}>Every 60s</option>
+                  <option value={120}>Every 2m</option>
+                  <option value={300}>Every 5m</option>
+                </select>
+              </div>
+            </div>
 
             {isLead && (
               <div className="flex flex-wrap gap-2 pt-1">
