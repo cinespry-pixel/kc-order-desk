@@ -11,24 +11,19 @@ import {
 } from "@/lib/validation";
 
 describe("RBAC permissions & Zod validation", () => {
-  it("enforces MD read-only, Team Lead full access, and Staff assigned-only mutation", () => {
+  it("enforces MD read-only, Team Lead full access, and Staff shared order processing", () => {
     expect(canViewAllOrders("managing_director")).toBe(true);
     expect(canAssignOrders("managing_director")).toBe(false);
     expect(canFulfillShopifyOrder("managing_director")).toBe(false);
-    expect(
-      canMutateOrderStatus("managing_director", { assigned_staff_id: "u1" }, "u1")
-    ).toBe(false);
+    expect(canMutateOrderStatus("managing_director")).toBe(false);
 
     expect(canAssignOrders("team_lead")).toBe(true);
     expect(canFulfillShopifyOrder("team_lead")).toBe(true);
-    expect(canMutateOrderStatus("team_lead", { assigned_staff_id: "u2" }, "lead1")).toBe(
-      true
-    );
+    expect(canMutateOrderStatus("team_lead")).toBe(true);
 
-    expect(canViewAllOrders("staff")).toBe(false);
+    expect(canViewAllOrders("staff")).toBe(true);
     expect(canFulfillShopifyOrder("staff")).toBe(false);
-    expect(canMutateOrderStatus("staff", { assigned_staff_id: "s1" }, "s1")).toBe(true);
-    expect(canMutateOrderStatus("staff", { assigned_staff_id: "s2" }, "s1")).toBe(false);
+    expect(canMutateOrderStatus("staff")).toBe(true);
   });
 
   it("enforces mandatory hold reason when placing an order on hold", () => {

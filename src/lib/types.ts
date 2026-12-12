@@ -330,6 +330,13 @@ export interface ApplicationSettings {
     dry_run: boolean;
     api_version: string;
     max_retries: number;
+    phone_number_id?: string;
+    business_account_id?: string;
+    has_access_token?: boolean;
+    has_app_secret?: boolean;
+    has_verify_token?: boolean;
+    last_verified_at?: string | null;
+    last_verified_status?: string | null;
   };
 }
 

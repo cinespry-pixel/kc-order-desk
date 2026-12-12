@@ -10,10 +10,18 @@ export interface WhatsAppConfig {
   dryRun: boolean;
 }
 
-export function getWhatsAppServerConfig(): WhatsAppConfig | null {
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-  const dryRun = process.env.WHATSAPP_DRY_RUN !== "false";
+export function getWhatsAppServerConfig(overrides?: {
+  phone_number_id?: string;
+  business_account_id?: string;
+  access_token?: string;
+  api_version?: string;
+  verify_token?: string;
+  app_secret?: string;
+  dry_run?: boolean;
+}): WhatsAppConfig | null {
+  const phoneNumberId = overrides?.phone_number_id || process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const accessToken = overrides?.access_token || process.env.WHATSAPP_ACCESS_TOKEN;
+  const dryRun = overrides?.dry_run ?? process.env.WHATSAPP_DRY_RUN !== "false";
 
   if (
     !phoneNumberId ||
@@ -23,11 +31,12 @@ export function getWhatsAppServerConfig(): WhatsAppConfig | null {
   ) {
     if (dryRun) {
       return {
-        phoneNumberId: "DRY_RUN_PHONE_ID",
+        phoneNumberId: phoneNumberId || "DRY_RUN_PHONE_ID",
+        businessAccountId: overrides?.business_account_id || process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,
         accessToken: "DRY_RUN_TOKEN",
-        apiVersion: process.env.WHATSAPP_API_VERSION || "v21.0",
-        verifyToken: process.env.WHATSAPP_VERIFY_TOKEN,
-        appSecret: process.env.WHATSAPP_APP_SECRET,
+        apiVersion: overrides?.api_version || process.env.WHATSAPP_API_VERSION || "v21.0",
+        verifyToken: overrides?.verify_token || process.env.WHATSAPP_VERIFY_TOKEN,
+        appSecret: overrides?.app_secret || process.env.WHATSAPP_APP_SECRET,
         dryRun: true,
       };
     }
@@ -36,12 +45,49 @@ export function getWhatsAppServerConfig(): WhatsAppConfig | null {
 
   return {
     phoneNumberId,
-    businessAccountId: process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,
+    businessAccountId: overrides?.business_account_id || process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,
     accessToken,
-    apiVersion: process.env.WHATSAPP_API_VERSION || "v21.0",
-    verifyToken: process.env.WHATSAPP_VERIFY_TOKEN,
-    appSecret: process.env.WHATSAPP_APP_SECRET,
+    apiVersion: overrides?.api_version || process.env.WHATSAPP_API_VERSION || "v21.0",
+    verifyToken: overrides?.verify_token || process.env.WHATSAPP_VERIFY_TOKEN,
+    appSecret: overrides?.app_secret || process.env.WHATSAPP_APP_SECRET,
     dryRun,
+  };
+}
+
+export async function testWhatsAppConnection(config: WhatsAppConfig): Promise<{
+  connected: boolean;
+  verifiedName?: string;
+  displayPhoneNumber?: string;
+  message: string;
+}> {
+  if (!config.accessToken || config.accessToken === "DRY_RUN_TOKEN" || config.phoneNumberId === "DRY_RUN_PHONE_ID") {
+    return {
+      connected: false,
+      message: "Enter a live Meta Phone Number ID and Permanent Access Token to verify against Graph API.",
+    };
+  }
+
+  const endpoint = `https://graph.facebook.com/${config.apiVersion}/${config.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`;
+  const res = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${config.accessToken}` },
+    cache: "no-store",
+  });
+  const json = (await res.json()) as {
+    display_phone_number?: string;
+    verified_name?: string;
+    error?: { message?: string };
+  };
+  if (!res.ok || json.error) {
+    return {
+      connected: false,
+      message: json.error?.message || `Meta Graph API returned HTTP ${res.status}`,
+    };
+  }
+  return {
+    connected: true,
+    verifiedName: json.verified_name,
+    displayPhoneNumber: json.display_phone_number,
+    message: `Verified ${json.verified_name || "WhatsApp Business"} (${json.display_phone_number || config.phoneNumberId})`,
   };
 }
 

@@ -46,7 +46,7 @@ export function OrderDetailDrawer({
   open,
   onOpenChange,
   userRole,
-  userId,
+  userId: _userId,
   staffMembers,
   pendingReasons,
   onOrderUpdated,
@@ -118,9 +118,7 @@ export function OrderDetailDrawer({
   }, [open, orderId]);
 
   const canMutate =
-    order &&
-    (userRole === "team_lead" ||
-      (userRole === "staff" && order.assigned_staff_id === userId));
+    order && (userRole === "team_lead" || userRole === "staff");
 
   async function handleSaveStatus(e: React.FormEvent) {
     e.preventDefault();

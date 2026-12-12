@@ -16,6 +16,7 @@ import {
 import {
   dispatchWhatsAppMessage,
   getWhatsAppServerConfig,
+  testWhatsAppConnection,
 } from "@/lib/integrations/whatsapp";
 import {
   createExplicitShopifyFulfillment,
@@ -127,14 +128,10 @@ export async function listOrdersForSession(
   } else {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return [];
-    let query = supabase
+    const query = supabase
       .from("orders")
       .select("*, items:order_items(*), staff:staff_members(id, profile:profiles(full_name))")
       .order("shopify_created_at", { ascending: false });
-
-    if (session.user.role_id === "staff") {
-      query = query.eq("assigned_staff_id", session.user.id);
-    }
 
     const { data, error } = await query;
     if (error) throw new Error(error.message);
@@ -150,11 +147,6 @@ export async function listOrdersForSession(
         })),
       } as Order;
     });
-  }
-
-  // Enforce staff order isolation in all layers
-  if (session.user.role_id === "staff") {
-    orders = orders.filter((o) => o.assigned_staff_id === session.user.id);
   }
 
   const now = Date.now();
@@ -239,9 +231,6 @@ export async function getOrderDetailForSession(
     const state = readDevState();
     const order = state.orders.find((o) => o.id === orderId);
     if (!order) return null;
-    if (session.user.role_id === "staff" && order.assigned_staff_id !== session.user.id) {
-      throw new Error("FORBIDDEN");
-    }
     return {
       order,
       history: state.statusHistory
@@ -263,9 +252,6 @@ export async function getOrderDetailForSession(
     .single();
 
   if (!row) return null;
-  if (session.user.role_id === "staff" && row.assigned_staff_id !== session.user.id) {
-    throw new Error("FORBIDDEN");
-  }
 
   const [{ data: history }, { data: notes }] = await Promise.all([
     supabase
@@ -312,20 +298,20 @@ export async function getDashboardDataForSession(
     const { readDevState } = await getDevLib();
     const state = readDevState();
     return computeDashboardMetrics({
-      orders:
-        session.user.role_id === "staff"
-          ? state.orders.filter((o) => o.assigned_staff_id === session.user.id)
-          : state.orders,
-      staff:
-        session.user.role_id === "staff"
-          ? state.staffMembers.filter((s) => s.id === session.user.id)
-          : state.staffMembers,
+      orders: state.orders,
+      staff: state.staffMembers,
       pendingReasons: state.pendingReasons,
       auditLogs: state.auditLogs,
       shopifyStore: state.shopifyStore,
       queue: state.queue,
       whatsappDryRun: state.settings.whatsapp_config.dry_run,
-      whatsappConfigured: Boolean(getWhatsAppServerConfig()),
+      whatsappConfigured: Boolean(
+        getWhatsAppServerConfig({
+          ...state.whatsappSecrets,
+          api_version: state.settings.whatsapp_config.api_version,
+          dry_run: state.settings.whatsapp_config.dry_run,
+        })
+      ),
       dateFrom: options.dateFrom,
       dateTo: options.dateTo,
     });
@@ -448,13 +434,19 @@ export async function updateOrderStatus(
     const idx = state.orders.findIndex((o) => o.id === orderId);
     if (idx === -1) throw new Error("Order not found");
     const order = state.orders[idx];
-    if (session.user.role_id === "staff" && order.assigned_staff_id !== session.user.id) {
-      throw new Error("Staff can only update assigned orders");
-    }
     const prev = order.internal_status;
     const nowIso = new Date().toISOString();
+    const claimedStaffId =
+      order.assigned_staff_id ||
+      (session.user.role_id === "staff" ? session.user.id : null);
+    const claimedStaffName =
+      order.assigned_staff_name ||
+      (session.user.role_id === "staff" ? session.user.full_name : null);
     const updated: Order = {
       ...order,
+      assigned_staff_id: claimedStaffId,
+      assigned_staff_name: claimedStaffName,
+      assigned_at: order.assigned_at || (claimedStaffId ? nowIso : null),
       internal_status: input.new_status,
       priority: input.priority ?? order.priority,
       hold_reason_code: input.new_status === "on_hold" ? input.hold_reason_code ?? null : null,
@@ -529,9 +521,6 @@ export async function addOrderNote(
     const state = readDevState();
     const order = state.orders.find((o) => o.id === orderId);
     if (!order) throw new Error("Order not found");
-    if (session.user.role_id === "staff" && order.assigned_staff_id !== session.user.id) {
-      throw new Error("Forbidden");
-    }
     const note: InternalNote = {
       id: newUuid(),
       order_id: orderId,
@@ -1206,6 +1195,133 @@ export async function testShopifyConnectionAction(session: SessionContext) {
   };
 }
 
+export async function saveWhatsAppManualConfig(
+  session: SessionContext,
+  input: {
+    phone_number_id: string;
+    business_account_id?: string;
+    api_version: string;
+    access_token?: string;
+    verify_token?: string;
+    app_secret?: string;
+    dry_run?: boolean;
+  }
+) {
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only Team Lead can configure WhatsApp Cloud API credentials");
+  }
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    state.whatsappSecrets = {
+      phone_number_id: input.phone_number_id,
+      business_account_id: input.business_account_id ?? state.whatsappSecrets.business_account_id,
+      access_token: input.access_token ? input.access_token : state.whatsappSecrets.access_token,
+      verify_token: input.verify_token ? input.verify_token : state.whatsappSecrets.verify_token,
+      app_secret: input.app_secret ? input.app_secret : state.whatsappSecrets.app_secret,
+    };
+    state.settings.whatsapp_config = {
+      ...state.settings.whatsapp_config,
+      api_version: input.api_version,
+      dry_run: input.dry_run ?? state.settings.whatsapp_config.dry_run,
+      phone_number_id: state.whatsappSecrets.phone_number_id,
+      business_account_id: state.whatsappSecrets.business_account_id,
+      has_access_token: Boolean(state.whatsappSecrets.access_token),
+      has_app_secret: Boolean(state.whatsappSecrets.app_secret),
+      has_verify_token: Boolean(state.whatsappSecrets.verify_token),
+    };
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: session.user.id,
+      actor_name: session.user.full_name,
+      action: "whatsapp_manual_config_saved",
+      entity_type: "application_settings",
+      entity_id: "whatsapp_config",
+      metadata: {
+        phone_number_id: input.phone_number_id,
+        api_version: input.api_version,
+        dry_run: state.settings.whatsapp_config.dry_run,
+      },
+      created_at: new Date().toISOString(),
+    });
+    writeDevState(state);
+    return state.settings.whatsapp_config;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+  const { data: existing } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "whatsapp_secrets")
+    .maybeSingle();
+
+  const prevSecrets = (existing?.value || {}) as Record<string, string>;
+  const nextSecrets = {
+    phone_number_id: input.phone_number_id,
+    business_account_id: input.business_account_id ?? prevSecrets.business_account_id ?? "",
+    access_token: input.access_token || prevSecrets.access_token || "",
+    verify_token: input.verify_token || prevSecrets.verify_token || "",
+    app_secret: input.app_secret || prevSecrets.app_secret || "",
+  };
+  await admin.from("application_settings").upsert({
+    key: "whatsapp_secrets",
+    value: nextSecrets,
+    updated_by: session.user.id,
+  });
+
+  const publicConfig = {
+    dry_run: input.dry_run ?? true,
+    api_version: input.api_version,
+    max_retries: 4,
+    phone_number_id: nextSecrets.phone_number_id,
+    business_account_id: nextSecrets.business_account_id,
+    has_access_token: Boolean(nextSecrets.access_token),
+    has_app_secret: Boolean(nextSecrets.app_secret),
+    has_verify_token: Boolean(nextSecrets.verify_token),
+  };
+  await admin.from("application_settings").upsert({
+    key: "whatsapp_config",
+    value: publicConfig,
+    updated_by: session.user.id,
+  });
+  return publicConfig;
+}
+
+export async function testWhatsAppConnectionAction(session: SessionContext) {
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only Team Lead can test WhatsApp Cloud API");
+  }
+  let overrides: Parameters<typeof getWhatsAppServerConfig>[0] = {};
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    overrides = {
+      ...state.whatsappSecrets,
+      api_version: state.settings.whatsapp_config.api_version,
+      dry_run: false,
+    };
+  } else {
+    const admin = createSupabaseAdminClient();
+    const { data } = await admin
+      ?.from("application_settings")
+      .select("key, value")
+      .in("key", ["whatsapp_secrets", "whatsapp_config"]) || { data: [] };
+    const sec = data?.find((r) => r.key === "whatsapp_secrets")?.value as Record<string, string> | undefined;
+    const cfg = data?.find((r) => r.key === "whatsapp_config")?.value as { api_version?: string } | undefined;
+    overrides = { ...sec, api_version: cfg?.api_version, dry_run: false };
+  }
+  const config = getWhatsAppServerConfig(overrides);
+  if (!config) {
+    return {
+      connected: false,
+      message: "WhatsApp Phone Number ID and Permanent Access Token are required.",
+    };
+  }
+  return await testWhatsAppConnection(config);
+}
+
 export async function sendWhatsAppReportOrTest(params: {
   session: SessionContext;
   reportType:
@@ -1215,16 +1331,30 @@ export async function sendWhatsAppReportOrTest(params: {
     | "midday_management_report"
     | "daily_closing_report"
     | "weekly_management_report"
-    | "test_message";
+    | "test_message"
+    | "manual_message";
   recipientId?: string;
+  customPhoneE164?: string;
+  customMessage?: string;
   forceDryRun?: boolean;
 }) {
-  const { session, reportType, recipientId, forceDryRun } = params;
+  const { session, reportType, recipientId, customPhoneE164, customMessage, forceDryRun } = params;
   if (session.user.role_id !== "team_lead") {
     throw new Error("Only Team Lead can send manual WhatsApp messages or reports");
   }
 
-  const waConfig = getWhatsAppServerConfig();
+  let secretOverrides: Parameters<typeof getWhatsAppServerConfig>[0] = {};
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const st = readDevState();
+    secretOverrides = {
+      ...st.whatsappSecrets,
+      api_version: st.settings.whatsapp_config.api_version,
+      dry_run: forceDryRun ?? st.settings.whatsapp_config.dry_run,
+    };
+  }
+
+  const waConfig = getWhatsAppServerConfig(secretOverrides);
   if (!waConfig) {
     throw new Error("WhatsApp Cloud API credentials are not configured");
   }
@@ -1236,7 +1366,23 @@ export async function sendWhatsAppReportOrTest(params: {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
   let targets = integrations.recipients.filter((r) => r.is_active && r.opted_in);
-  if (recipientId) {
+  if (customPhoneE164) {
+    targets = [
+      {
+        id: integrations.recipients[0]?.id || "custom-manual",
+        profile_id: null,
+        role_label: "Manual Recipient",
+        display_name: `Manual (${customPhoneE164})`,
+        phone_e164: customPhoneE164,
+        opted_in: true,
+        opted_in_at: new Date().toISOString(),
+        receives_management_reports: false,
+        receives_staff_reminders: false,
+        receives_escalations: false,
+        is_active: true,
+      },
+    ];
+  } else if (recipientId) {
     targets = targets.filter((r) => r.id === recipientId);
   } else if (
     reportType === "morning_management_report" ||
@@ -1257,7 +1403,9 @@ export async function sendWhatsAppReportOrTest(params: {
 
   for (const rec of targets) {
     let text = "";
-    if (reportType === "test_message") {
+    if (reportType === "manual_message" && customMessage) {
+      text = customMessage;
+    } else if (reportType === "test_message") {
       text = `KC ORDER DESK — TEST DISPATCH\nRecipient: ${rec.display_name} (${rec.role_label})\nTimestamp (IST): ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}\nStatus: Verified.`;
     } else if (reportType === "morning_management_report") {
       text = buildMorningManagementReportText(metrics);
@@ -1281,7 +1429,7 @@ export async function sendWhatsAppReportOrTest(params: {
           dashboardUrl: appUrl,
         });
       } else {
-        text = buildDailyClosingReportText(metrics);
+        text = customMessage || buildDailyClosingReportText(metrics);
       }
     }
 

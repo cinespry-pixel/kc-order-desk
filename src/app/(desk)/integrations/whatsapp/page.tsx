@@ -14,8 +14,7 @@ export default async function WhatsAppIntegrationPage() {
     <WhatsAppIntegrationView
       initialRecipients={data.recipients}
       templates={data.templates}
-      initialDryRun={data.settings.whatsapp_config.dry_run}
-      apiVersion={data.settings.whatsapp_config.api_version}
+      initialWhatsappConfig={data.settings.whatsapp_config}
       userRole={session.user.role_id}
     />
   );

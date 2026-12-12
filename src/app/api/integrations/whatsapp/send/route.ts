@@ -22,6 +22,8 @@ export async function POST(request: Request) {
       session: auth.session,
       reportType: parsed.data.report_type,
       recipientId: parsed.data.recipient_id,
+      customPhoneE164: parsed.data.custom_phone_e164,
+      customMessage: parsed.data.custom_message,
       forceDryRun: parsed.data.dry_run,
     });
     return NextResponse.json({ count: items.length, items });

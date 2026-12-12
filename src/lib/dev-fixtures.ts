@@ -42,9 +42,16 @@ export interface DevFixtureState {
   webhookEvents: WebhookEvent[];
   auditLogs: AuditLog[];
   settings: ApplicationSettings;
+  whatsappSecrets: {
+    phone_number_id: string;
+    business_account_id: string;
+    access_token: string;
+    verify_token: string;
+    app_secret: string;
+  };
 }
 
-const STATE_FILE = path.join(os.tmpdir(), "kc-order-desk-dev-state-v1.json");
+const STATE_FILE = path.join(os.tmpdir(), "kc-order-desk-dev-state-v2.json");
 
 function hoursAgo(hours: number): string {
   return new Date(Date.now() - hours * 3600000).toISOString();
@@ -89,10 +96,10 @@ function buildInitialDevState(): DevFixtureState {
     {
       id: staff1Id,
       role_id: "staff",
-      full_name: "Divya Krishnan",
-      email: "staff1@kchinnadurai.in",
+      full_name: "Sasi",
+      email: "sasi@kchinnadurai.in",
       phone_e164: "+919840010003",
-      avatar_initials: "DK",
+      avatar_initials: "SA",
       is_active: true,
       theme_preference: "light",
       last_seen_at: hoursAgo(1),
@@ -102,10 +109,10 @@ function buildInitialDevState(): DevFixtureState {
     {
       id: staff2Id,
       role_id: "staff",
-      full_name: "Arvind Subramanian",
-      email: "staff2@kchinnadurai.in",
+      full_name: "Nithya",
+      email: "nithya@kchinnadurai.in",
       phone_e164: "+919840010004",
-      avatar_initials: "AS",
+      avatar_initials: "NI",
       is_active: true,
       theme_preference: "light",
       last_seen_at: hoursAgo(2),
@@ -115,10 +122,10 @@ function buildInitialDevState(): DevFixtureState {
     {
       id: staff3Id,
       role_id: "staff",
-      full_name: "Meenakshi Sundaram",
-      email: "staff3@kchinnadurai.in",
+      full_name: "Kumutha",
+      email: "kumutha@kchinnadurai.in",
       phone_e164: "+919840010005",
-      avatar_initials: "MS",
+      avatar_initials: "KU",
       is_active: true,
       theme_preference: "light",
       last_seen_at: hoursAgo(0.5),
@@ -130,9 +137,9 @@ function buildInitialDevState(): DevFixtureState {
   const passwords: Record<string, string> = {
     "md@kchinnadurai.in": "KcDesk!2026",
     "lead@kchinnadurai.in": "KcDesk!2026",
-    "staff1@kchinnadurai.in": "KcDesk!2026",
-    "staff2@kchinnadurai.in": "KcDesk!2026",
-    "staff3@kchinnadurai.in": "KcDesk!2026",
+    "sasi@kchinnadurai.in": "KcDesk!2026",
+    "nithya@kchinnadurai.in": "KcDesk!2026",
+    "kumutha@kchinnadurai.in": "KcDesk!2026",
   };
 
   const staffMembers: StaffMember[] = [
@@ -385,7 +392,7 @@ function buildInitialDevState(): DevFixtureState {
       id: "66666666-6666-4666-8666-000000000001",
       order_id: orders[0].id,
       author_id: staff1Id,
-      author_name: "Divya Krishnan",
+      author_name: "Sasi",
       body: "Spoke with Mylapore weaving studio; tassel finishing completes by 17:00 IST today.",
       is_pinned: true,
       created_at: hoursAgo(4),
@@ -394,7 +401,7 @@ function buildInitialDevState(): DevFixtureState {
       id: "66666666-6666-4666-8666-000000000002",
       order_id: orders[5].id,
       author_id: staff3Id,
-      author_name: "Meenakshi Sundaram",
+      author_name: "Kumutha",
       body: "Packed in moisture-proof silk sleeve. Ready for BlueDart pickup scan.",
       is_pinned: false,
       created_at: hoursAgo(1.5),
@@ -661,7 +668,7 @@ function buildInitialDevState(): DevFixtureState {
       order_id: orders[0].id,
       order_number: orders[0].shopify_order_number,
       staff_id: staff1Id,
-      staff_name: "Divya Krishnan",
+      staff_name: "Sasi",
       notified_roles: ["team_lead", "managing_director"],
       summary: "Order #KC-4081 pending 78h (Customization pending)",
       triggered_at: hoursAgo(2),
@@ -729,7 +736,7 @@ function buildInitialDevState(): DevFixtureState {
     {
       id: "aud-2",
       actor_id: staff2Id,
-      actor_name: "Arvind Subramanian",
+      actor_name: "Nithya",
       action: "order_status_updated",
       entity_type: "orders",
       entity_id: orders[10].id,
@@ -772,7 +779,22 @@ function buildInitialDevState(): DevFixtureState {
       dry_run: true,
       api_version: "v21.0",
       max_retries: 4,
+      phone_number_id: "",
+      business_account_id: "",
+      has_access_token: false,
+      has_app_secret: false,
+      has_verify_token: false,
+      last_verified_at: null,
+      last_verified_status: "unconfigured",
     },
+  };
+
+  const whatsappSecrets = {
+    phone_number_id: "",
+    business_account_id: "",
+    access_token: "",
+    verify_token: "",
+    app_secret: "",
   };
 
   return {
@@ -794,6 +816,7 @@ function buildInitialDevState(): DevFixtureState {
     webhookEvents,
     auditLogs,
     settings,
+    whatsappSecrets,
   };
 }
 

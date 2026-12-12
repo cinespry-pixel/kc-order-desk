@@ -7,12 +7,11 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export function canViewAllOrders(role: UserRole): boolean {
-  return role === "managing_director" || role === "team_lead";
+  return role === "managing_director" || role === "team_lead" || role === "staff";
 }
 
-export function canMutateOrderStatus(role: UserRole, order: Pick<Order, "assigned_staff_id">, userId: string): boolean {
-  if (role === "team_lead") return true;
-  if (role === "staff") return order.assigned_staff_id === userId;
+export function canMutateOrderStatus(role: UserRole): boolean {
+  if (role === "team_lead" || role === "staff") return true;
   return false; // Managing Director is strictly read-only operationally
 }
 
@@ -48,21 +47,6 @@ export function canViewCustomerContactDetails(role: UserRole): boolean {
   return role === "team_lead" || role === "managing_director" || role === "staff";
 }
 
-/**
- * Masks sensitive customer email/phone for staff on orders not assigned to them,
- * and ensures MD/Team Lead see operational contact info while keeping defense-in-depth.
- */
-export function sanitizeOrderForRole(order: Order, role: UserRole, userId: string): Order {
-  if (role === "staff" && order.assigned_staff_id !== userId) {
-    throw new Error("FORBIDDEN_ORDER_ACCESS");
-  }
-  if (role === "staff") {
-    return {
-      ...order,
-      customer_email: order.customer_email
-        ? order.customer_email.replace(/(^.).*(@.*$)/, "$1***$2")
-        : null,
-    };
-  }
+export function sanitizeOrderForRole(order: Order): Order {
   return order;
 }

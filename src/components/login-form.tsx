@@ -9,9 +9,9 @@ import { useToast } from "@/components/toast-provider";
 const DEV_ACCOUNTS = [
   { label: "Managing Director", email: "md@kchinnadurai.in", name: "K. Chinnadurai" },
   { label: "Team Lead", email: "lead@kchinnadurai.in", name: "Karthik Narayanan" },
-  { label: "Staff 1", email: "staff1@kchinnadurai.in", name: "Divya Krishnan" },
-  { label: "Staff 2", email: "staff2@kchinnadurai.in", name: "Arvind Subramanian" },
-  { label: "Staff 3", email: "staff3@kchinnadurai.in", name: "Meenakshi Sundaram" },
+  { label: "Staff 1", email: "sasi@kchinnadurai.in", name: "Sasi" },
+  { label: "Staff 2", email: "nithya@kchinnadurai.in", name: "Nithya" },
+  { label: "Staff 3", email: "kumutha@kchinnadurai.in", name: "Kumutha" },
 ];
 
 export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {

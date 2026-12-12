@@ -255,10 +255,6 @@ BEGIN
     RAISE EXCEPTION 'Order % not found', p_order_id;
   END IF;
 
-  IF v_role = 'staff' AND v_order.assigned_staff_id IS DISTINCT FROM p_actor_id THEN
-    RAISE EXCEPTION 'Forbidden: staff can only update assigned orders';
-  END IF;
-
   IF p_new_status = 'on_hold' AND (p_hold_reason_code IS NULL OR trim(p_hold_reason_code) = '') THEN
     RAISE EXCEPTION 'Hold reason code is mandatory when placing an order on hold';
   END IF;
@@ -266,6 +262,14 @@ BEGIN
   UPDATE public.orders
   SET
     internal_status = p_new_status,
+    assigned_staff_id = CASE
+      WHEN v_role = 'staff' AND assigned_staff_id IS NULL THEN p_actor_id
+      ELSE assigned_staff_id
+    END,
+    assigned_at = CASE
+      WHEN v_role = 'staff' AND assigned_staff_id IS NULL THEN now()
+      ELSE assigned_at
+    END,
     hold_reason_code = CASE WHEN p_new_status = 'on_hold' THEN p_hold_reason_code ELSE NULL END,
     hold_reason_notes = CASE WHEN p_new_status = 'on_hold' THEN p_hold_reason_notes ELSE NULL END,
     completed_at = CASE WHEN p_new_status = 'completed' THEN COALESCE(completed_at, now()) ELSE NULL END,

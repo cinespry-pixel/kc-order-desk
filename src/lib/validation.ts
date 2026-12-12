@@ -123,6 +123,11 @@ export const shopifyConfigSchema = z.object({
 
 export const whatsappSendSchema = z.object({
   recipient_id: z.string().min(1).optional(),
+  custom_phone_e164: z
+    .string()
+    .regex(/^\+[1-9]\d{6,14}$/, "Phone must be in E.164 format, e.g. +919840010000")
+    .optional(),
+  custom_message: z.string().trim().min(1).max(2000).optional(),
   report_type: z.enum([
     "morning_management_report",
     "staff_allocation_report",
@@ -131,7 +136,18 @@ export const whatsappSendSchema = z.object({
     "daily_closing_report",
     "weekly_management_report",
     "test_message",
+    "manual_message",
   ]),
+  dry_run: z.boolean().optional(),
+});
+
+export const whatsappManualConfigSchema = z.object({
+  phone_number_id: z.string().trim().min(3, "Phone Number ID is required"),
+  business_account_id: z.string().trim().optional().default(""),
+  api_version: z.string().regex(/^v\d+\.\d+$/, "Use Meta version format e.g. v21.0"),
+  access_token: z.string().trim().optional(),
+  verify_token: z.string().trim().optional(),
+  app_secret: z.string().trim().optional(),
   dry_run: z.boolean().optional(),
 });
 

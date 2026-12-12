@@ -52,61 +52,39 @@ CREATE POLICY shopify_stores_read ON public.shopify_stores FOR SELECT TO authent
 CREATE POLICY shopify_stores_manage ON public.shopify_stores FOR ALL TO authenticated
   USING (public.is_team_lead()) WITH CHECK (public.is_team_lead());
 
--- ORDERS (Staff can ONLY view assigned orders; MD & Team Lead view all; only Team Lead or assigned Staff via RPC can mutate)
-CREATE POLICY orders_select_management ON public.orders FOR SELECT TO authenticated
-  USING (public.is_management() OR assigned_staff_id = auth.uid());
+-- ORDERS (All 3 ecommerce staff process all orders collaboratively; MD is read-only; Team Lead has full admin)
+CREATE POLICY orders_select_all_ops ON public.orders FOR SELECT TO authenticated
+  USING (public.current_user_role() IN ('managing_director', 'team_lead', 'staff'));
 CREATE POLICY orders_manage_lead ON public.orders FOR ALL TO authenticated
   USING (public.is_team_lead()) WITH CHECK (public.is_team_lead());
 CREATE POLICY orders_update_staff ON public.orders FOR UPDATE TO authenticated
-  USING (assigned_staff_id = auth.uid() AND public.current_user_role() = 'staff')
-  WITH CHECK (assigned_staff_id = auth.uid() AND public.current_user_role() = 'staff');
+  USING (public.current_user_role() = 'staff')
+  WITH CHECK (public.current_user_role() = 'staff');
 
 -- ORDER ITEMS
 CREATE POLICY order_items_select ON public.order_items FOR SELECT TO authenticated
-  USING (
-    public.is_management() OR EXISTS (
-      SELECT 1 FROM public.orders o WHERE o.id = order_id AND o.assigned_staff_id = auth.uid()
-    )
-  );
+  USING (public.current_user_role() IN ('managing_director', 'team_lead', 'staff'));
 CREATE POLICY order_items_manage ON public.order_items FOR ALL TO authenticated
   USING (public.is_team_lead()) WITH CHECK (public.is_team_lead());
 
 -- ORDER ASSIGNMENTS
 CREATE POLICY order_assignments_select ON public.order_assignments FOR SELECT TO authenticated
-  USING (public.is_management() OR staff_id = auth.uid());
+  USING (public.current_user_role() IN ('managing_director', 'team_lead', 'staff'));
 CREATE POLICY order_assignments_manage ON public.order_assignments FOR ALL TO authenticated
   USING (public.is_team_lead()) WITH CHECK (public.is_team_lead());
 
 -- ORDER STATUS HISTORY
 CREATE POLICY order_status_history_select ON public.order_status_history FOR SELECT TO authenticated
-  USING (
-    public.is_management() OR EXISTS (
-      SELECT 1 FROM public.orders o WHERE o.id = order_id AND o.assigned_staff_id = auth.uid()
-    )
-  );
+  USING (public.current_user_role() IN ('managing_director', 'team_lead', 'staff'));
 CREATE POLICY order_status_history_insert ON public.order_status_history FOR INSERT TO authenticated
-  WITH CHECK (
-    public.is_team_lead() OR (
-      public.current_user_role() = 'staff' AND EXISTS (
-        SELECT 1 FROM public.orders o WHERE o.id = order_id AND o.assigned_staff_id = auth.uid()
-      )
-    )
-  );
+  WITH CHECK (public.current_user_role() IN ('team_lead', 'staff'));
 
 -- INTERNAL NOTES
 CREATE POLICY internal_notes_select ON public.internal_notes FOR SELECT TO authenticated
-  USING (
-    public.is_management() OR EXISTS (
-      SELECT 1 FROM public.orders o WHERE o.id = order_id AND o.assigned_staff_id = auth.uid()
-    )
-  );
+  USING (public.current_user_role() IN ('managing_director', 'team_lead', 'staff'));
 CREATE POLICY internal_notes_insert ON public.internal_notes FOR INSERT TO authenticated
   WITH CHECK (
-    author_id = auth.uid() AND (
-      public.is_team_lead() OR EXISTS (
-        SELECT 1 FROM public.orders o WHERE o.id = order_id AND o.assigned_staff_id = auth.uid()
-      )
-    )
+    author_id = auth.uid() AND public.current_user_role() IN ('team_lead', 'staff')
   );
 
 -- DAILY TARGETS

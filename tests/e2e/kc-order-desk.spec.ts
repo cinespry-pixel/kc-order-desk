@@ -139,6 +139,15 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     const buf = await xlsxRes.body();
     expect(buf.subarray(0, 2).toString("utf8")).toBe("PK");
 
+    // Verify WhatsApp Manual Integration (config + manual message dispatch)
+    await page.goto("/integrations/whatsapp");
+    await expect(page.getByText("Meta WhatsApp Cloud API Credentials")).toBeVisible();
+    await page.getByPlaceholder("e.g. 482910472819201").fill("482910472819201");
+    await page.getByRole("button", { name: "Save WhatsApp Credentials" }).click();
+    await expect(page.getByText("WhatsApp Cloud API credentials saved")).toBeVisible();
+    await page.getByRole("button", { name: /Send Manual/i }).click();
+    await expect(page.getByText(/Manual message logged/i)).toBeVisible();
+
     // Verify MD read-only enforcement
     await page.goto("/profile");
     const logoutBtn = page.getByRole("button", { name: "Sign out" });
@@ -156,18 +165,23 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     );
     expect(mdMutateRes.status()).toBe(403);
 
-    // Verify Staff isolation
+    // Verify Staff shared processing (Sasi can view & process all orders, but cannot manage Team/Settings)
     await page.getByRole("button", { name: "Sign out" }).click();
-    await page.fill('input[name="email"]', "staff1@kchinnadurai.in");
+    await page.fill('input[name="email"]', "sasi@kchinnadurai.in");
     await page.fill('input[name="password"]', "KcDesk!2026");
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL("/workspace");
+    await expect(page.getByText(/All Open Orders/i)).toBeVisible();
 
-    // Staff cannot access another staff member's order (#KC-4082 belongs to staff2)
-    const staffForbiddenRes = await page.request.get(
+    // Sasi can view & process orders in shared queue
+    const staffOrderRes = await page.request.get(
       "/api/orders/33333333-3333-4333-8333-000000000002"
     );
-    expect(staffForbiddenRes.status()).toBe(403);
+    expect(staffOrderRes.status()).toBe(200);
+
+    // Sasi cannot access Team Lead-only team management API
+    const staffTeamRes = await page.request.post("/api/orders/allocate");
+    expect(staffTeamRes.status()).toBe(403);
 
     // Verify unauthenticated request fails
     const unauthRes = await request.get("/api/orders");
