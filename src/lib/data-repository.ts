@@ -47,7 +47,6 @@ import type {
   ShopifyStore,
   StaffMember,
   SyncLog,
-  UserRole,
   WebhookEvent,
 } from "@/lib/types";
 
