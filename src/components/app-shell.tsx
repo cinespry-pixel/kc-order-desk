@@ -40,6 +40,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { KcLoaderScreen } from "@/components/kc-loader";
 import { useTheme } from "@/components/theme-provider";
 import { useToast } from "@/components/toast-provider";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -113,6 +114,40 @@ export function AppShell({
   const [istClock, setIstClock] = useState("");
   const [switchingRole, setSwitchingRole] = useState(false);
   const [activeShift, setActiveShift] = useState<AttendanceSession | null>(null);
+  const [navLoading, setNavLoading] = useState(false);
+
+  useEffect(() => {
+    setNavLoading(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+    const onDocClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const anchor = (e.target as HTMLElement | null)?.closest("a");
+      if (!anchor) return;
+      if (anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+      const href = anchor.getAttribute("href");
+      if (!href || !href.startsWith("/") || href.startsWith("/api/")) return;
+      try {
+        const dest = new URL(href, window.location.origin);
+        if (dest.pathname !== window.location.pathname || dest.search !== window.location.search) {
+          setNavLoading(true);
+          if (safetyTimer) clearTimeout(safetyTimer);
+          safetyTimer = setTimeout(() => setNavLoading(false), 10_000);
+        }
+      } catch {
+        // ignore invalid URL
+      }
+    };
+    document.addEventListener("click", onDocClick, true);
+    return () => {
+      document.removeEventListener("click", onDocClick, true);
+      if (safetyTimer) clearTimeout(safetyTimer);
+    };
+  }, []);
 
   const visibleNav = useMemo(
     () => NAV_ITEMS.filter((item) => item.roles.includes(user.role_id)),
@@ -309,6 +344,7 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen w-full bg-canvas text-ink">
+      {navLoading && <KcLoaderScreen label="Loading Workspace…" overlay />}
       {/* Desktop / Tablet Sidebar split into 2 categories */}
       <aside
         className={`hidden md:flex shrink-0 flex-col border-r border-rule bg-surface transition-[width] duration-150 ${
@@ -641,6 +677,7 @@ export function AppShell({
                       type="button"
                       onClick={() => {
                         setCmdOpen(false);
+                        setNavLoading(true);
                         router.push(`/orders?search=${encodeURIComponent(o.shopify_order_number)}`);
                       }}
                       className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[13px] hover:bg-panel"
@@ -667,6 +704,7 @@ export function AppShell({
                       type="button"
                       onClick={() => {
                         setCmdOpen(false);
+                        if (item.href !== pathname) setNavLoading(true);
                         router.push(item.href);
                       }}
                       className="flex items-center gap-2.5 px-2.5 py-2 text-left text-[13px] hover:bg-panel"

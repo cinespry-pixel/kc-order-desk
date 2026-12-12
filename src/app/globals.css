@@ -74,3 +74,35 @@ body {
     @apply border-b border-rule px-3 py-2.5 text-[13px] align-middle;
   }
 }
+
+@keyframes kc-progress-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes kc-seal-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    border-color: var(--text-ink);
+  }
+  50% {
+    transform: scale(1.04);
+    border-color: var(--accent-primary);
+  }
+}
+
+.animate-kc-sweep {
+  animation: kc-progress-sweep 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-kc-seal {
+  animation: kc-seal-pulse 1.5s ease-in-out infinite;
+}

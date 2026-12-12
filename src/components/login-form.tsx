@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, KeyRound, Lock, Mail } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
+import { KcLoaderScreen } from "@/components/kc-loader";
 import { useToast } from "@/components/toast-provider";
 
 const DEV_ACCOUNTS = [
@@ -44,6 +45,7 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
           variant: "success",
         });
         setResetMode(false);
+        setLoading(false);
       } else {
         const res = await fetch("/api/auth/login", {
           method: "POST",
@@ -63,13 +65,13 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication error");
-    } finally {
       setLoading(false);
     }
   }
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col justify-between">
+      {loading && <KcLoaderScreen label="Authenticating Session…" overlay />}
       <header className="border-b border-rule bg-surface px-4 py-3 sm:px-8 flex items-center justify-between">
         <BrandMark />
         <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
