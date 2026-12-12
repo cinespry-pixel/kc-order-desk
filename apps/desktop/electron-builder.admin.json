@@ -1,0 +1,26 @@
+{
+  "appId": "com.kchinnadurai.desk.admin",
+  "productName": "KC Order Desk Admin",
+  "directories": {
+    "output": "dist-admin"
+  },
+  "files": [
+    "main.js",
+    "preload.js",
+    "offline.html",
+    "target.json",
+    "assets/admin.png"
+  ],
+  "win": {
+    "target": [
+      { "target": "nsis", "arch": ["x64"] },
+      { "target": "portable", "arch": ["x64"] }
+    ],
+    "icon": "assets/admin.png",
+    "artifactName": "KC-Order-Desk-Admin-${version}-${target}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true
+  }
+}

@@ -549,3 +549,92 @@ export interface InstagramAccountStats {
   last_synced_at: string | null;
   last_error: string | null;
 }
+
+export interface StorefrontProductVariant {
+  id: string;
+  title: string;
+  sku: string | null;
+  price: number;
+  compare_at_price: number | null;
+  available_for_sale: boolean;
+  inventory_quantity: number | null;
+}
+
+export interface StorefrontProduct {
+  id: string;
+  handle: string;
+  title: string;
+  description: string;
+  product_type: string;
+  tags: string[];
+  image_url: string | null;
+  currency: string;
+  price_min: number;
+  available_for_sale: boolean;
+  variants: StorefrontProductVariant[];
+  source: "shopify" | "curated";
+}
+
+export interface CustomerAppBanner {
+  id: string;
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  cta_label: string;
+  collection_tag: string;
+  image_url: string | null;
+  is_active: boolean;
+}
+
+export interface CustomerAppSection {
+  id: string;
+  type: "announcement" | "hero" | "collections" | "catalog" | "tracker" | "trust_strip";
+  label: string;
+  is_visible: boolean;
+}
+
+export interface CustomerAppConfig {
+  config_version: number;
+  updated_at: string;
+  brand_name: string;
+  brand_tagline: string;
+  announcement_enabled: boolean;
+  announcement_text: string;
+  accent_color: string;
+  hero_tone: "editorial" | "obsidian" | "ivory";
+  corner_style: "soft" | "balanced";
+  whatsapp_support_number: string;
+  maintenance_mode: boolean;
+  maintenance_message: string;
+  show_prices: boolean;
+  allow_cod_orders: boolean;
+  allow_whatsapp_checkout: boolean;
+  min_shell_version: string;
+  collections: string[];
+  banners: CustomerAppBanner[];
+  sections: CustomerAppSection[];
+  curated_products: StorefrontProduct[];
+}
+
+export interface CustomerOrderStatusView {
+  order_number: string;
+  created_at: string;
+  currency: string;
+  total_amount: number;
+  payment_status: ShopifyPaymentStatus;
+  fulfillment_status: ShopifyFulfillmentStatus;
+  internal_status: InternalOrderStatus;
+  is_cancelled: boolean;
+  tracking_number: string | null;
+  tracking_company: string | null;
+  tracking_url: string | null;
+  customer_name: string;
+  shipping_city: string | null;
+  items: Array<{
+    title: string;
+    variant_title: string | null;
+    quantity: number;
+    unit_price: number;
+    image_url: string | null;
+  }>;
+}

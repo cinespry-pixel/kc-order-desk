@@ -1,0 +1,20 @@
+{
+  "appId": "com.kchinnadurai.shop",
+  "appName": "K. Chinnadurai & Co.",
+  "webDir": "www",
+  "server": {
+    "url": "https://kc-order-desk.vercel.app/shop",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#f7f7f5"
+  },
+  "plugins": {
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#cf1872"
+    }
+  }
+}

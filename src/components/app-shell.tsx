@@ -37,6 +37,7 @@ import {
   Search,
   Settings,
   Sliders,
+  Smartphone,
   Store,
   Sun,
   Timer,
@@ -117,6 +118,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Reports & Analytics", href: "/reports", icon: BarChart3, category: "order_desk", roles: ALL_MGMT },
   { label: "Shopify Integration", href: "/integrations/shopify", icon: Store, category: "order_desk", roles: ALL_MGMT },
   { label: "WhatsApp Integration", href: "/integrations/whatsapp", icon: MessageSquare, category: "order_desk", roles: ALL_MGMT },
+  { label: "App & Store Builder", href: "/app-studio", icon: Smartphone, category: "order_desk", roles: ALL_MGMT },
 
   {
     label: "Tasks & Updates",

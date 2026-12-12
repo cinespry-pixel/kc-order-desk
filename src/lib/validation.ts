@@ -298,3 +298,119 @@ export const profileUpdateSchema = z.object({
     .optional(),
   theme_preference: z.enum(["light", "dark", "system"]).optional(),
 });
+
+export const customerAppConfigSchema = z.object({
+  brand_name: z.string().trim().min(2).max(120),
+  brand_tagline: z.string().trim().min(2).max(200),
+  announcement_enabled: z.boolean(),
+  announcement_text: z.string().trim().max(240),
+  accent_color: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Accent color must be a valid 6-digit hex e.g. #cf1872"),
+  hero_tone: z.enum(["editorial", "obsidian", "ivory"]),
+  corner_style: z.enum(["soft", "balanced"]),
+  whatsapp_support_number: z
+    .string()
+    .trim()
+    .max(24)
+    .regex(/^(\+[1-9]\d{6,14})?$/, "WhatsApp number must be E.164 format or blank"),
+  maintenance_mode: z.boolean(),
+  maintenance_message: z.string().trim().max(300),
+  show_prices: z.boolean(),
+  allow_cod_orders: z.boolean(),
+  allow_whatsapp_checkout: z.boolean(),
+  min_shell_version: z.string().trim().min(3).max(20),
+  collections: z.array(z.string().trim().min(1).max(60)).max(20),
+  banners: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        eyebrow: z.string().trim().max(80),
+        title: z.string().trim().min(1).max(140),
+        subtitle: z.string().trim().max(260),
+        cta_label: z.string().trim().min(1).max(40),
+        collection_tag: z.string().trim().max(60),
+        image_url: z.string().trim().max(500).nullable().optional(),
+        is_active: z.boolean(),
+      })
+    )
+    .max(10),
+  sections: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        type: z.enum(["announcement", "hero", "collections", "catalog", "tracker", "trust_strip"]),
+        label: z.string().trim().min(1).max(80),
+        is_visible: z.boolean(),
+      })
+    )
+    .max(12),
+  curated_products: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        handle: z.string().trim().min(1).max(120),
+        title: z.string().trim().min(1).max(160),
+        description: z.string().trim().max(2000),
+        product_type: z.string().trim().max(80),
+        tags: z.array(z.string().trim().max(40)).max(15),
+        image_url: z.string().trim().max(600).nullable().optional(),
+        currency: z.string().trim().min(3).max(6),
+        price_min: z.number().min(0).max(10_000_000),
+        available_for_sale: z.boolean(),
+        source: z.enum(["shopify", "curated"]).default("curated"),
+        variants: z
+          .array(
+            z.object({
+              id: z.string().min(1).max(100),
+              title: z.string().trim().min(1).max(80),
+              sku: z.string().trim().max(80).nullable().optional(),
+              price: z.number().min(0).max(10_000_000),
+              compare_at_price: z.number().min(0).max(10_000_000).nullable().optional(),
+              available_for_sale: z.boolean(),
+              inventory_quantity: z.number().int().nullable().optional(),
+            })
+          )
+          .min(1)
+          .max(20),
+      })
+    )
+    .max(60)
+    .optional(),
+});
+
+export const customerCheckoutSchema = z.object({
+  customer_name: z.string().trim().min(2, "Full name is required").max(120),
+  customer_phone: z
+    .string()
+    .trim()
+    .regex(/^[+0-9\-\s]{7,20}$/, "Enter a valid phone number"),
+  customer_email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
+  address1: z.string().trim().min(4, "Delivery address is required").max(250),
+  city: z.string().trim().min(2, "City is required").max(100),
+  province: z.string().trim().max(100).optional().default(""),
+  zip: z.string().trim().min(3, "PIN / Postal code is required").max(20),
+  payment_method: z.enum(["cod", "shopify_invoice", "whatsapp_confirm"]).default("cod"),
+  notes: z.string().trim().max(400).optional().default(""),
+  items: z
+    .array(
+      z.object({
+        product_id: z.string().min(1),
+        variant_id: z.string().min(1),
+        title: z.string().min(1).max(180),
+        variant_title: z.string().max(120).nullable().optional(),
+        sku: z.string().max(80).nullable().optional(),
+        image_url: z.string().max(600).nullable().optional(),
+        quantity: z.number().int().min(1).max(50),
+        unit_price: z.number().min(0).max(10_000_000),
+      })
+    )
+    .min(1, "Your cart is empty")
+    .max(40),
+});
+
+export const customerTrackOrderSchema = z.object({
+  order_number: z.string().trim().min(2, "Order number is required").max(40),
+  contact: z.string().trim().min(4, "Enter matching phone or email").max(140),
+});

@@ -20,8 +20,10 @@ import {
 } from "@/lib/integrations/whatsapp";
 import {
   createExplicitShopifyFulfillment,
+  createShopifyDraftCheckout,
   exchangeShopifyClientCredentials,
   exchangeShopifyOAuthCode,
+  fetchShopifyCatalogProducts,
   fetchShopifyOrdersPage,
   getShopifyServerConfig,
   normalizeShopifyGraphqlOrder,
@@ -42,6 +44,8 @@ import type {
   ContentIdea,
   ContentReferenceLink,
   ContentStage,
+  CustomerAppConfig,
+  CustomerOrderStatusView,
   DashboardMetrics,
   EscalationHistoryItem,
   EscalationRule,
@@ -61,6 +65,7 @@ import type {
   SessionContext,
   ShopifyStore,
   StaffMember,
+  StorefrontProduct,
   SyncLog,
   TaskCategory,
   TaskStatus,
@@ -3606,4 +3611,443 @@ export async function refreshInstagramStats(
   });
 
   return sanitizeInstagramStats(nextStored);
+}
+
+export const DEFAULT_CUSTOMER_APP_CONFIG: CustomerAppConfig = {
+  config_version: 1,
+  updated_at: new Date().toISOString(),
+  brand_name: "K. Chinnadurai & Co.",
+  brand_tagline: "Authentic Heritage Craft, Delivered Nationwide",
+  announcement_enabled: true,
+  announcement_text: "Complimentary pan-India insured dispatch on orders above ₹2,500",
+  accent_color: "#cf1872",
+  hero_tone: "editorial",
+  corner_style: "soft",
+  whatsapp_support_number: "",
+  maintenance_mode: false,
+  maintenance_message: "Storefront is briefly updating collections. We will be back shortly.",
+  show_prices: true,
+  allow_cod_orders: true,
+  allow_whatsapp_checkout: true,
+  min_shell_version: "1.0.0",
+  collections: ["Brassware", "Silk & Handloom", "Pooja Essentials", "Gift Boxes"],
+  banners: [
+    {
+      id: "banner-heritage",
+      eyebrow: "Flagship Craftsmanship",
+      title: "Artisanal Brassware & Temple Classics",
+      subtitle: "Direct from K. Chinnadurai & Co. — verified dispatch tracking in real time.",
+      cta_label: "Explore Catalog",
+      collection_tag: "All",
+      image_url: null,
+      is_active: true,
+    },
+  ],
+  sections: [
+    { id: "sec-announcement", type: "announcement", label: "Top Announcement Bar", is_visible: true },
+    { id: "sec-hero", type: "hero", label: "Hero Showcase", is_visible: true },
+    { id: "sec-collections", type: "collections", label: "Collection Filters", is_visible: true },
+    { id: "sec-catalog", type: "catalog", label: "Live Product Catalog", is_visible: true },
+    { id: "sec-tracker", type: "tracker", label: "Live Order Tracking", is_visible: true },
+    { id: "sec-trust", type: "trust_strip", label: "Quality & Dispatch Guarantees", is_visible: true },
+  ],
+  curated_products: [],
+};
+
+let shopifyCatalogMemoryCache: { fetchedAt: number; products: StorefrontProduct[] } | null = null;
+
+export async function getCustomerAppConfig(isDev = isDevFixtureMode()): Promise<CustomerAppConfig> {
+  if (isDev) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    return {
+      ...DEFAULT_CUSTOMER_APP_CONFIG,
+      ...(state.customerAppConfig || {}),
+    };
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) return DEFAULT_CUSTOMER_APP_CONFIG;
+
+  const { data } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "customer_app_config")
+    .maybeSingle();
+
+  if (!data?.value) return DEFAULT_CUSTOMER_APP_CONFIG;
+  return {
+    ...DEFAULT_CUSTOMER_APP_CONFIG,
+    ...(data.value as Partial<CustomerAppConfig>),
+  };
+}
+
+export async function saveCustomerAppConfig(
+  session: SessionContext,
+  input: Omit<CustomerAppConfig, "config_version" | "updated_at" | "curated_products"> & {
+    curated_products?: StorefrontProduct[];
+  }
+): Promise<CustomerAppConfig> {
+  if (!["team_lead", "ecommerce_manager"].includes(session.user.role_id)) {
+    throw new Error("Only Team Lead or Ecommerce Manager can publish live app changes");
+  }
+
+  const prev = await getCustomerAppConfig(session.isDevFixture);
+  const nextConfig: CustomerAppConfig = {
+    ...DEFAULT_CUSTOMER_APP_CONFIG,
+    ...input,
+    curated_products: input.curated_products ?? prev.curated_products ?? [],
+    config_version: (prev.config_version || 1) + 1,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    state.customerAppConfig = nextConfig;
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: session.user.id,
+      actor_name: session.user.full_name,
+      action: "customer_app_config_published",
+      entity_type: "application_settings",
+      entity_id: null,
+      metadata: { config_version: nextConfig.config_version },
+      created_at: nextConfig.updated_at,
+    });
+    writeDevState(state);
+    return nextConfig;
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+
+  await admin.from("application_settings").upsert({
+    key: "customer_app_config",
+    value: nextConfig,
+    updated_by: session.user.id,
+  });
+
+  await admin.from("audit_logs").insert({
+    actor_id: session.user.id,
+    action: "customer_app_config_published",
+    entity_type: "application_settings",
+    metadata: { config_version: nextConfig.config_version },
+  });
+
+  return nextConfig;
+}
+
+export async function getPublicStorefrontData(
+  isDev = isDevFixtureMode(),
+  forceRefreshCatalog = false
+): Promise<{
+  config: CustomerAppConfig;
+  products: StorefrontProduct[];
+  shopifyConnected: boolean;
+}> {
+  const [config, shopifyCfg] = await Promise.all([
+    getCustomerAppConfig(isDev),
+    getEffectiveShopifyConfig(isDev),
+  ]);
+
+  let shopifyProducts: StorefrontProduct[] = [];
+  if (shopifyCfg) {
+    const cacheFresh =
+      !forceRefreshCatalog &&
+      shopifyCatalogMemoryCache &&
+      Date.now() - shopifyCatalogMemoryCache.fetchedAt < 180_000;
+    if (cacheFresh && shopifyCatalogMemoryCache) {
+      shopifyProducts = shopifyCatalogMemoryCache.products;
+    } else {
+      try {
+        shopifyProducts = await fetchShopifyCatalogProducts(shopifyCfg, 40);
+        shopifyCatalogMemoryCache = { fetchedAt: Date.now(), products: shopifyProducts };
+      } catch {
+        shopifyProducts = shopifyCatalogMemoryCache?.products || [];
+      }
+    }
+  }
+
+  const combined = [...shopifyProducts, ...(config.curated_products || [])];
+  return {
+    config,
+    products: combined,
+    shopifyConnected: Boolean(shopifyCfg),
+  };
+}
+
+export async function createCustomerOrder(
+  isDev: boolean,
+  input: {
+    customer_name: string;
+    customer_phone: string;
+    customer_email?: string;
+    address1: string;
+    city: string;
+    province?: string;
+    zip: string;
+    payment_method: "cod" | "shopify_invoice" | "whatsapp_confirm";
+    notes?: string;
+    items: Array<{
+      product_id: string;
+      variant_id: string;
+      title: string;
+      variant_title?: string | null;
+      sku?: string | null;
+      image_url?: string | null;
+      quantity: number;
+      unit_price: number;
+    }>;
+  }
+): Promise<{
+  order_number: string;
+  invoice_url: string | null;
+  total_amount: number;
+  currency: string;
+}> {
+  const nowIso = new Date().toISOString();
+  const dueIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const totalAmount = input.items.reduce((acc, it) => acc + it.unit_price * it.quantity, 0);
+  const randSuffix = Math.floor(1000 + Math.random() * 9000);
+  const ymd = getIstBusinessDate(nowIso).replace(/-/g, "").slice(2);
+  let orderNumber = `#KC-${ymd}-${randSuffix}`;
+  let shopifyOrderId = `kc-app-${crypto.randomUUID()}`;
+  let invoiceUrl: string | null = null;
+
+  const shopifyCfg = await getEffectiveShopifyConfig(isDev);
+  if (shopifyCfg && input.payment_method === "shopify_invoice") {
+    try {
+      const draft = await createShopifyDraftCheckout(shopifyCfg, {
+        customerName: input.customer_name,
+        email: input.customer_email || undefined,
+        phone: input.customer_phone,
+        shippingAddress: {
+          address1: input.address1,
+          city: input.city,
+          province: input.province,
+          zip: input.zip,
+        },
+        note: input.notes,
+        lineItems: input.items.map((it) => ({
+          variantId: it.variant_id,
+          title: it.title,
+          price: it.unit_price,
+          quantity: it.quantity,
+        })),
+      });
+      if (draft) {
+        shopifyOrderId = draft.id;
+        orderNumber = draft.name || orderNumber;
+        invoiceUrl = draft.invoiceUrl || null;
+      }
+    } catch {
+      // Fallback cleanly to direct KC Order Desk order when Draft Order scope is not granted
+    }
+  }
+
+  if (isDev) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const orderId = newUuid();
+    state.orders.unshift({
+      id: orderId,
+      shopify_store_id: state.shopifyStore.id,
+      shopify_order_id: shopifyOrderId,
+      shopify_order_number: orderNumber,
+      shopify_created_at: nowIso,
+      business_date: getIstBusinessDate(nowIso),
+      customer_name: input.customer_name,
+      customer_email: input.customer_email || null,
+      customer_phone: input.customer_phone,
+      shipping_address: {
+        address1: input.address1,
+        city: input.city,
+        province: input.province || undefined,
+        zip: input.zip,
+        country: "India",
+      },
+      shipping_method:
+        input.payment_method === "cod"
+          ? "Cash on Delivery"
+          : input.payment_method === "whatsapp_confirm"
+            ? "WhatsApp Confirmed"
+            : "Shopify Checkout",
+      tracking_number: null,
+      tracking_company: null,
+      tracking_url: null,
+      currency: "INR",
+      total_amount: totalAmount,
+      shopify_payment_status: "pending",
+      shopify_fulfillment_status: "unfulfilled",
+      internal_status: "unassigned",
+      priority: "normal",
+      assigned_staff_id: null,
+      assigned_staff_name: null,
+      assigned_at: null,
+      last_status_updated_at: nowIso,
+      completed_at: null,
+      hold_reason_code: null,
+      hold_reason_notes: input.notes || null,
+      carried_forward_count: 0,
+      is_cancelled: false,
+      cancelled_at: null,
+      cancel_reason: null,
+      due_at: dueIso,
+      dispatch_confirmed_by: null,
+      dispatch_confirmed_at: null,
+      version: 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+      items: input.items.map((it) => ({
+        id: newUuid(),
+        order_id: orderId,
+        shopify_line_item_id: it.variant_id,
+        product_title: it.title,
+        variant_title: it.variant_title || null,
+        sku: it.sku || null,
+        quantity: it.quantity,
+        fulfilled_quantity: 0,
+        unit_price: it.unit_price,
+        image_url: it.image_url || null,
+      })),
+    });
+    writeDevState(state);
+    return { order_number: orderNumber, invoice_url: invoiceUrl, total_amount: totalAmount, currency: "INR" };
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+
+  const { data: primaryStore } = await admin
+    .from("shopify_stores")
+    .select("id")
+    .eq("is_primary", true)
+    .maybeSingle();
+
+  const { data: inserted, error } = await admin
+    .from("orders")
+    .insert({
+      shopify_store_id: primaryStore?.id || null,
+      shopify_order_id: shopifyOrderId,
+      shopify_order_number: orderNumber,
+      shopify_created_at: nowIso,
+      business_date: getIstBusinessDate(nowIso),
+      customer_name: input.customer_name,
+      customer_email: input.customer_email || null,
+      customer_phone: input.customer_phone,
+      shipping_address: {
+        address1: input.address1,
+        city: input.city,
+        province: input.province || undefined,
+        zip: input.zip,
+        country: "India",
+      },
+      shipping_method:
+        input.payment_method === "cod"
+          ? "Cash on Delivery"
+          : input.payment_method === "whatsapp_confirm"
+            ? "WhatsApp Confirmed"
+            : "Shopify Checkout",
+      currency: "INR",
+      total_amount: totalAmount,
+      shopify_payment_status: "pending",
+      shopify_fulfillment_status: "unfulfilled",
+      internal_status: "unassigned",
+      priority: "normal",
+      due_at: dueIso,
+      hold_reason_notes: input.notes || null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !inserted) {
+    throw new Error(error?.message || "Failed to place order");
+  }
+
+  await admin.from("order_items").insert(
+    input.items.map((it) => ({
+      order_id: inserted.id,
+      shopify_line_item_id: `${it.variant_id}:${crypto.randomUUID().slice(0, 8)}`,
+      product_title: it.title,
+      variant_title: it.variant_title || null,
+      sku: it.sku || null,
+      quantity: it.quantity,
+      fulfilled_quantity: 0,
+      unit_price: it.unit_price,
+      image_url: it.image_url || null,
+    }))
+  );
+
+  return { order_number: orderNumber, invoice_url: invoiceUrl, total_amount: totalAmount, currency: "INR" };
+}
+
+function contactMatchesOrder(
+  order: { customer_phone: string | null; customer_email: string | null },
+  contact: string
+): boolean {
+  const cleanContact = contact.trim().toLowerCase();
+  if (cleanContact.includes("@")) {
+    return (order.customer_email || "").trim().toLowerCase() === cleanContact;
+  }
+  const inputDigits = cleanContact.replace(/\D/g, "");
+  const storedDigits = (order.customer_phone || "").replace(/\D/g, "");
+  if (inputDigits.length < 6 || storedDigits.length < 6) return false;
+  return storedDigits.endsWith(inputDigits.slice(-8)) || inputDigits.endsWith(storedDigits.slice(-8));
+}
+
+export async function lookupCustomerOrderStatus(
+  isDev: boolean,
+  orderNumber: string,
+  contact: string
+): Promise<CustomerOrderStatusView | null> {
+  const normalizedNum = orderNumber.trim().replace(/^#/, "").toLowerCase();
+
+  let matched: Order | null = null;
+  if (isDev) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    matched =
+      state.orders.find(
+        (o) =>
+          o.shopify_order_number.replace(/^#/, "").toLowerCase() === normalizedNum &&
+          contactMatchesOrder(o, contact)
+      ) || null;
+  } else {
+    const admin = createSupabaseAdminClient();
+    if (!admin) return null;
+    const { data } = await admin
+      .from("orders")
+      .select("*, items:order_items(*)")
+      .or(
+        `shopify_order_number.ilike.#${normalizedNum},shopify_order_number.ilike.${normalizedNum}`
+      )
+      .limit(5);
+    const list = (data || []) as Order[];
+    matched = list.find((o) => contactMatchesOrder(o, contact)) || null;
+  }
+
+  if (!matched) return null;
+  return {
+    order_number: matched.shopify_order_number,
+    created_at: matched.shopify_created_at,
+    currency: matched.currency,
+    total_amount: matched.total_amount,
+    payment_status: matched.shopify_payment_status,
+    fulfillment_status: matched.shopify_fulfillment_status,
+    internal_status: matched.internal_status,
+    is_cancelled: matched.is_cancelled,
+    tracking_number: matched.tracking_number,
+    tracking_company: matched.tracking_company,
+    tracking_url: matched.tracking_url,
+    customer_name: matched.customer_name,
+    shipping_city: matched.shipping_address?.city || null,
+    items: (matched.items || []).map((it) => ({
+      title: it.product_title,
+      variant_title: it.variant_title,
+      quantity: it.quantity,
+      unit_price: it.unit_price,
+      image_url: it.image_url,
+    })),
+  };
 }

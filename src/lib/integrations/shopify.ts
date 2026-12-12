@@ -5,6 +5,7 @@ import type {
   OrderItem,
   ShopifyFulfillmentStatus,
   ShopifyPaymentStatus,
+  StorefrontProduct,
 } from "@/lib/types";
 
 export const REQUIRED_SHOPIFY_SCOPES = [
@@ -625,4 +626,192 @@ export async function createExplicitShopifyFulfillment(
   }
 
   return mutationData.fulfillmentCreate.fulfillment;
+}
+
+const PRODUCTS_GRAPHQL_QUERY = `
+  query FetchCatalogProducts($first: Int!, $query: String) {
+    products(first: $first, query: $query, sortKey: UPDATED_AT, reverse: true) {
+      edges {
+        node {
+          id
+          handle
+          title
+          description
+          productType
+          tags
+          status
+          featuredImage {
+            url
+          }
+          priceRangeV2 {
+            minVariantPrice {
+              amount
+              currencyCode
+            }
+          }
+          variants(first: 15) {
+            edges {
+              node {
+                id
+                title
+                sku
+                price
+                compareAtPrice
+                availableForSale
+                inventoryQuantity
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+export async function fetchShopifyCatalogProducts(
+  config: ShopifyConfig,
+  first = 40
+): Promise<StorefrontProduct[]> {
+  const data = await shopifyGraphql<{
+    products: {
+      edges: Array<{
+        node: {
+          id: string;
+          handle: string;
+          title: string;
+          description: string | null;
+          productType: string | null;
+          tags: string[];
+          status: string;
+          featuredImage?: { url: string } | null;
+          priceRangeV2?: {
+            minVariantPrice?: { amount?: string; currencyCode?: string };
+          };
+          variants: {
+            edges: Array<{
+              node: {
+                id: string;
+                title: string;
+                sku: string | null;
+                price: string;
+                compareAtPrice: string | null;
+                availableForSale: boolean;
+                inventoryQuantity: number | null;
+              };
+            }>;
+          };
+        };
+      }>;
+    };
+  }>(config, PRODUCTS_GRAPHQL_QUERY, { first, query: "status:active" });
+
+  return data.products.edges.map(({ node }) => {
+    const variants = node.variants.edges.map((e) => ({
+      id: e.node.id,
+      title: e.node.title || "Default",
+      sku: e.node.sku || null,
+      price: Number(e.node.price || 0),
+      compare_at_price: e.node.compareAtPrice ? Number(e.node.compareAtPrice) : null,
+      available_for_sale: Boolean(e.node.availableForSale),
+      inventory_quantity: e.node.inventoryQuantity ?? null,
+    }));
+
+    return {
+      id: node.id,
+      handle: node.handle,
+      title: node.title,
+      description: node.description || "",
+      product_type: node.productType || "Signature Collection",
+      tags: node.tags || [],
+      image_url: node.featuredImage?.url || null,
+      currency: node.priceRangeV2?.minVariantPrice?.currencyCode || "INR",
+      price_min: Number(node.priceRangeV2?.minVariantPrice?.amount || variants[0]?.price || 0),
+      available_for_sale: variants.some((v) => v.available_for_sale),
+      variants,
+      source: "shopify" as const,
+    };
+  });
+}
+
+export async function createShopifyDraftCheckout(
+  config: ShopifyConfig,
+  params: {
+    customerName: string;
+    email?: string;
+    phone: string;
+    shippingAddress: {
+      address1: string;
+      city: string;
+      province?: string;
+      zip: string;
+    };
+    note?: string;
+    lineItems: Array<{
+      variantId?: string;
+      title: string;
+      price: number;
+      quantity: number;
+    }>;
+  }
+) {
+  const [firstName, ...rest] = params.customerName.trim().split(/\s+/);
+  const lastName = rest.join(" ") || undefined;
+
+  const lineItemsInput = params.lineItems.map((item) =>
+    item.variantId && item.variantId.startsWith("gid://shopify/ProductVariant/")
+      ? { variantId: item.variantId, quantity: item.quantity }
+      : {
+          title: item.title,
+          originalUnitPrice: item.price.toFixed(2),
+          quantity: item.quantity,
+        }
+  );
+
+  const res = await shopifyGraphql<{
+    draftOrderCreate: {
+      draftOrder: { id: string; name: string; invoiceUrl: string | null } | null;
+      userErrors: Array<{ field: string[]; message: string }>;
+    };
+  }>(
+    config,
+    `mutation DraftOrderCreate($input: DraftOrderInput!) {
+      draftOrderCreate(input: $input) {
+        draftOrder {
+          id
+          name
+          invoiceUrl
+        }
+        userErrors {
+          field
+          message
+        }
+      }
+    }`,
+    {
+      input: {
+        email: params.email || undefined,
+        phone: params.phone,
+        note: params.note || "Created via KC Customer App",
+        shippingAddress: {
+          firstName,
+          lastName,
+          address1: params.shippingAddress.address1,
+          city: params.shippingAddress.city,
+          province: params.shippingAddress.province || undefined,
+          zip: params.shippingAddress.zip,
+          countryCode: "IN",
+          phone: params.phone,
+        },
+        lineItems: lineItemsInput,
+      },
+    }
+  );
+
+  if (res.draftOrderCreate.userErrors.length > 0) {
+    throw new Error(
+      res.draftOrderCreate.userErrors.map((e) => e.message).join("; ")
+    );
+  }
+
+  return res.draftOrderCreate.draftOrder;
 }

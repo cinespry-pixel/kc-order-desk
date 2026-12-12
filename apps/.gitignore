@@ -1,0 +1,7 @@
+node_modules/
+dist-admin/
+dist-customer/
+android/
+out-apks/
+target.json
+capacitor.config.json

@@ -1,0 +1,19 @@
+{
+  "name": "kc-desktop-shell",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live-updating Windows desktop software wrappers for KC Order Desk Admin & K. Chinnadurai & Co. Customer Shop",
+  "main": "main.js",
+  "scripts": {
+    "start:admin": "cross-env KC_APP_TARGET=admin electron .",
+    "start:customer": "cross-env KC_APP_TARGET=customer electron .",
+    "build:admin": "node scripts/set-target.js admin && electron-builder --win nsis portable -c electron-builder.admin.json",
+    "build:customer": "node scripts/set-target.js customer && electron-builder --win nsis portable -c electron-builder.customer.json"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^35.1.2",
+    "electron-builder": "^25.1.8"
+  }
+}

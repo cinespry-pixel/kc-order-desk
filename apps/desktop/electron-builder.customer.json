@@ -1,0 +1,26 @@
+{
+  "appId": "com.kchinnadurai.shop.customer",
+  "productName": "K. Chinnadurai & Co. Shop",
+  "directories": {
+    "output": "dist-customer"
+  },
+  "files": [
+    "main.js",
+    "preload.js",
+    "offline.html",
+    "target.json",
+    "assets/shop.png"
+  ],
+  "win": {
+    "target": [
+      { "target": "nsis", "arch": ["x64"] },
+      { "target": "portable", "arch": ["x64"] }
+    ],
+    "icon": "assets/shop.png",
+    "artifactName": "KC-Customer-Shop-${version}-${target}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true
+  }
+}

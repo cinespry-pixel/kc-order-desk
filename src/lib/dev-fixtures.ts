@@ -10,6 +10,7 @@ import type {
   ChatMessage,
   ContentComment,
   ContentIdea,
+  CustomerAppConfig,
   EscalationHistoryItem,
   EscalationRule,
   InstagramAccountStats,
@@ -24,6 +25,7 @@ import type {
   Profile,
   ShopifyStore,
   StaffMember,
+  StorefrontProduct,
   SyncLog,
   TaskUpdateItem,
   TeamTask,
@@ -79,6 +81,8 @@ export interface DevFixtureState {
   instagramState?: InstagramAccountStats & {
     access_token?: string;
   };
+  customerAppConfig?: CustomerAppConfig;
+  shopifyCatalogCache?: StorefrontProduct[];
 }
 
 const STATE_FILE = path.join(os.tmpdir(), "kc-order-desk-dev-state-v4.json");
@@ -655,6 +659,47 @@ function buildInitialDevState(): DevFixtureState {
       last_error: null,
       access_token: "",
     },
+    customerAppConfig: {
+      config_version: 1,
+      updated_at: nowIso,
+      brand_name: "K. Chinnadurai & Co.",
+      brand_tagline: "Authentic Heritage Craft, Delivered Nationwide",
+      announcement_enabled: true,
+      announcement_text: "Complimentary pan-India insured dispatch on orders above ₹2,500",
+      accent_color: "#cf1872",
+      hero_tone: "editorial",
+      corner_style: "soft",
+      whatsapp_support_number: "",
+      maintenance_mode: false,
+      maintenance_message: "Storefront is briefly updating collections. We will be back shortly.",
+      show_prices: true,
+      allow_cod_orders: true,
+      allow_whatsapp_checkout: true,
+      min_shell_version: "1.0.0",
+      collections: ["Brassware", "Silk & Handloom", "Pooja Essentials", "Gift Boxes"],
+      banners: [
+        {
+          id: "banner-heritage",
+          eyebrow: "Flagship Craftsmanship",
+          title: "Artisanal Brassware & Temple Classics",
+          subtitle: "Direct from K. Chinnadurai & Co. — verified dispatch tracking in real time.",
+          cta_label: "Explore Catalog",
+          collection_tag: "All",
+          image_url: null,
+          is_active: true,
+        },
+      ],
+      sections: [
+        { id: "sec-announcement", type: "announcement", label: "Top Announcement Bar", is_visible: true },
+        { id: "sec-hero", type: "hero", label: "Hero Showcase", is_visible: true },
+        { id: "sec-collections", type: "collections", label: "Collection Filters", is_visible: true },
+        { id: "sec-catalog", type: "catalog", label: "Live Product Catalog", is_visible: true },
+        { id: "sec-tracker", type: "tracker", label: "Live Order Tracking", is_visible: true },
+        { id: "sec-trust", type: "trust_strip", label: "Quality & Dispatch Guarantees", is_visible: true },
+      ],
+      curated_products: [],
+    },
+    shopifyCatalogCache: [],
   };
 }
 

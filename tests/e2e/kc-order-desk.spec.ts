@@ -203,6 +203,36 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: /Send Manual/i }).click();
     await expect(page.getByText(/Manual message logged/i)).toBeVisible();
 
+    // Verify Admin App & Storefront Builder -> Live /shop Customer App -> Checkout -> Tracker -> Desk Orders
+    await page.goto("/app-studio");
+    await expect(page.getByText("App & Storefront Live Builder")).toBeVisible();
+    await page.getByPlaceholder("Offer or dispatch notice text").fill("Festival Live Dispatch Open");
+    await page.getByPlaceholder(/Thanjavur Brass Deepam/i).fill("Temple Brass Villakku");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByText("Temple Brass Villakku").first()).toBeVisible();
+    await page.getByRole("button", { name: "Publish Live Changes" }).click();
+    await expect(page.getByText(/Published v2 live/i)).toBeVisible();
+
+    await page.goto("/shop");
+    await expect(page.getByText("Festival Live Dispatch Open")).toBeVisible();
+    await expect(page.getByText("Temple Brass Villakku")).toBeVisible();
+    await page.getByRole("button", { name: "Add", exact: true }).first().click();
+    await page.getByRole("button", { name: /Bag/i }).first().click();
+    await page.getByPlaceholder("Full Name *").fill("Arjun Ramesh");
+    await page.getByPlaceholder("Phone Number *").fill("9840012345");
+    await page.getByPlaceholder("Street Address / Door No *").fill("14 Luz Church Road");
+    await page.getByPlaceholder("City *").fill("Chennai");
+    await page.getByPlaceholder("PIN *").fill("600004");
+    await page.getByRole("button", { name: "Place Order Now" }).click();
+    await expect(page.getByText(/Order Confirmed: #KC-/i)).toBeVisible();
+    await page.getByRole("button", { name: "Track Order Live" }).click();
+    await page.getByRole("button", { name: "Track Live Status" }).click();
+    await expect(page.getByText("Careful Packing")).toBeVisible();
+
+    // Verify customer order appears immediately on Admin /orders
+    await page.goto("/orders");
+    await expect(page.getByText("Arjun Ramesh").first()).toBeVisible();
+
     // Verify MD read-only enforcement & ReadOnlyBanner
     await page.goto("/profile");
     const logoutBtn = page.getByRole("button", { name: "Sign out" });
