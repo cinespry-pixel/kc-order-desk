@@ -205,8 +205,8 @@ export function ReportsView({
                     fontSize: "12px",
                   }}
                 />
-                <Bar dataKey="completed_count" name="Completed" fill="var(--status-emerald)" barSize={22} />
-                <Bar dataKey="remaining_count" name="Remaining" fill="var(--status-amber)" barSize={22} />
+                <Bar dataKey="completed_count" name="Completed" fill="var(--status-emerald)" barSize={22} isAnimationActive={false} />
+                <Bar dataKey="remaining_count" name="Remaining" fill="var(--status-amber)" barSize={22} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>

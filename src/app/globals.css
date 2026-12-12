@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 :root {
+  --font-sans: "IBM Plex Sans";
+  --font-mono: "IBM Plex Mono";
   --bg-canvas: #f6f5f0;
   --bg-surface: #ffffff;
   --bg-panel: #efece4;

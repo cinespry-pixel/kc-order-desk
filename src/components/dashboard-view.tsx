@@ -261,7 +261,7 @@ export function DashboardView({
 
       {/* Ruled Swiss KPI Ledger Strip */}
       <section aria-label="Operational KPIs" className="border border-rule-strong bg-surface">
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-11 divide-y sm:divide-x divide-rule">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y divide-x divide-rule">
           {kpiCells.map((cell) => (
             <Link
               key={cell.label}
@@ -269,7 +269,7 @@ export function DashboardView({
               className="group flex flex-col justify-between p-3 hover:bg-panel transition-colors"
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-muted truncate">
+                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
                   {cell.label}
                 </span>
                 <ArrowUpRight className="h-3 w-3 shrink-0 text-subtle opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -347,8 +347,8 @@ export function DashboardView({
                       fontSize: "12px",
                     }}
                   />
-                  <Bar dataKey="new_orders" name="New Orders" fill="var(--status-steel)" barSize={16} />
-                  <Bar dataKey="completed" name="Completed" fill="var(--status-emerald)" barSize={16} />
+                  <Bar dataKey="new_orders" name="New Orders" fill="var(--status-steel)" barSize={16} isAnimationActive={false} />
+                  <Bar dataKey="completed" name="Completed" fill="var(--status-emerald)" barSize={16} isAnimationActive={false} />
                   <Line
                     type="monotone"
                     dataKey="pending"
@@ -356,6 +356,7 @@ export function DashboardView({
                     stroke="var(--accent-primary)"
                     strokeWidth={2}
                     dot={{ r: 3, fill: "var(--accent-primary)" }}
+                    isAnimationActive={false}
                   />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -466,20 +467,20 @@ export function DashboardView({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
-                    <th className="px-3 py-2">Order</th>
-                    <th className="px-3 py-2">Customer</th>
-                    <th className="px-3 py-2">Priority</th>
-                    <th className="px-3 py-2">Internal</th>
-                    <th className="px-3 py-2">Shopify</th>
-                    <th className="px-3 py-2">Assignee</th>
-                    <th className="px-3 py-2 text-right">Age</th>
+                  <tr className="border-b border-rule-strong bg-panel font-mono text-[10px] uppercase tracking-[0.06em] text-muted">
+                    <th className="px-2.5 py-2">Order</th>
+                    <th className="px-2.5 py-2">Customer</th>
+                    <th className="px-2.5 py-2">Priority</th>
+                    <th className="px-2.5 py-2">Internal</th>
+                    <th className="px-2.5 py-2">Shopify</th>
+                    <th className="px-2.5 py-2">Assignee</th>
+                    <th className="px-2.5 py-2 text-right">Age</th>
                   </tr>
                 </thead>
                 <tbody>
                   {metrics.priority_orders.map((o) => (
                     <tr key={o.id} className="hover:bg-panel/60">
-                      <td className="ledger-cell font-mono font-semibold">
+                      <td className="border-b border-rule px-2.5 py-2 text-[12px] font-mono font-semibold whitespace-nowrap">
                         <Link
                           href={`/orders?search=${encodeURIComponent(o.shopify_order_number)}`}
                           className="text-accent hover:underline"
@@ -487,20 +488,20 @@ export function DashboardView({
                           {o.shopify_order_number}
                         </Link>
                       </td>
-                      <td className="ledger-cell max-w-[160px] truncate">{o.customer_name}</td>
-                      <td className="ledger-cell">
+                      <td className="border-b border-rule px-2.5 py-2 text-[12px] max-w-[130px] truncate">{o.customer_name}</td>
+                      <td className="border-b border-rule px-2.5 py-2 whitespace-nowrap">
                         <PriorityTag priority={o.priority} />
                       </td>
-                      <td className="ledger-cell">
+                      <td className="border-b border-rule px-2.5 py-2 whitespace-nowrap">
                         <InternalStatusBadge status={o.internal_status} />
                       </td>
-                      <td className="ledger-cell">
+                      <td className="border-b border-rule px-2.5 py-2 whitespace-nowrap">
                         <FulfillmentStatusBadge status={o.shopify_fulfillment_status} />
                       </td>
-                      <td className="ledger-cell text-muted truncate max-w-[130px]">
+                      <td className="border-b border-rule px-2.5 py-2 text-[12px] text-muted truncate max-w-[115px]">
                         {o.assigned_staff_name || "Unassigned"}
                       </td>
-                      <td className="ledger-cell text-right font-mono tabular-nums text-muted">
+                      <td className="border-b border-rule px-2.5 py-2 text-[12px] text-right font-mono tabular-nums text-muted whitespace-nowrap">
                         {formatPendingDuration(o.shopify_created_at)}
                       </td>
                     </tr>
@@ -547,7 +548,7 @@ export function DashboardView({
                       fontSize: "12px",
                     }}
                   />
-                  <Bar dataKey="count" name="Open Orders" fill="var(--accent-primary)" barSize={14} />
+                  <Bar dataKey="count" name="Open Orders" fill="var(--accent-primary)" barSize={14} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

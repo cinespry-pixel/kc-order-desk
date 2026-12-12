@@ -1,0 +1,176 @@
+import { expect, test } from "@playwright/test";
+
+const ALL_PAGES = [
+  "/",
+  "/orders",
+  "/orders/unfulfilled",
+  "/orders/payment-pending",
+  "/orders/overdue",
+  "/orders/on-hold",
+  "/workspace",
+  "/team",
+  "/reports",
+  "/notifications",
+  "/activity",
+  "/integrations/shopify",
+  "/integrations/whatsapp",
+  "/settings/automation",
+  "/settings",
+  "/profile",
+];
+
+const VIEWPORTS = [
+  { width: 320, height: 640 },
+  { width: 390, height: 844 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 2560, height: 1440 },
+];
+
+test.describe("KC Order Desk E2E & Responsive Verification", () => {
+  test("redirects unauthenticated user to /login and authenticates Team Lead across all 16 pages", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/login/);
+
+    await page.fill('input[name="email"]', "lead@kchinnadurai.in");
+    await page.fill('input[name="password"]', "KcDesk!2026");
+    await page.click('button[type="submit"]');
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText("Fulfillment & Dispatch Overview")).toBeVisible();
+
+    // Visit every single one of the 16 pages
+    for (const route of ALL_PAGES) {
+      const res = await page.goto(route);
+      expect(res?.status(), `HTTP status for ${route}`).toBeLessThan(400);
+      await expect(page.locator("main")).toBeVisible();
+    }
+
+    expect(errors).toEqual([]);
+  });
+
+  test("verifies responsive layouts without horizontal overflow across 320px–2560px in light and dark themes", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await page.fill('input[name="email"]', "lead@kchinnadurai.in");
+    await page.fill('input[name="password"]', "KcDesk!2026");
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL("/");
+
+    for (const themeMode of ["light", "dark"] as const) {
+      await page.evaluate((m) => {
+        localStorage.setItem("kc_theme", m);
+        document.documentElement.classList.toggle("dark", m === "dark");
+      }, themeMode);
+
+      for (const vp of VIEWPORTS) {
+        await page.setViewportSize(vp);
+        for (const route of ["/", "/orders", "/workspace", "/reports"]) {
+          await page.goto(route);
+          const overflow = await page.evaluate(() => {
+            return document.documentElement.scrollWidth > window.innerWidth + 1;
+          });
+          expect(
+            overflow,
+            `Horizontal overflow on ${route} at ${vp.width}px (${themeMode})`
+          ).toBe(false);
+
+          if (route === "/" && vp.width === 1440) {
+            await page.screenshot({
+              path: `C:/Users/USER/.gemini/antigravity/brain/b207fba4-3a48-44a1-8d38-b22b858900f5/scratch/dashboard-${themeMode}-1440.png`,
+              fullPage: true,
+            });
+          }
+          if (route === "/orders" && vp.width === 390 && themeMode === "light") {
+            await page.screenshot({
+              path: `C:/Users/USER/.gemini/antigravity/brain/b207fba4-3a48-44a1-8d38-b22b858900f5/scratch/orders-mobile-390.png`,
+              fullPage: true,
+            });
+          }
+        }
+      }
+    }
+  });
+
+  test("executes operational workflows: command palette, order drawer, allocation, exports, and RBAC", async ({
+    page,
+    request,
+  }) => {
+    await page.goto("/login");
+    await page.fill('input[name="email"]', "lead@kchinnadurai.in");
+    await page.fill('input[name="password"]', "KcDesk!2026");
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL("/");
+
+    // Command palette shortcut
+    await page.keyboard.press("Control+k");
+    await expect(page.getByPlaceholder(/Jump to page/i)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Auto-allocation + order detail drawer
+    await page.goto("/orders");
+    await page.getByRole("button", { name: "Auto-Allocate Unassigned" }).click();
+    await page.waitForTimeout(400);
+
+    // Open an order drawer and verify internal note & status
+    await page.getByText("#KC-4081").first().click();
+    await expect(page.getByText("Order Line Items")).toBeVisible();
+    const uniqueNote = `Verified in Playwright E2E ${Date.now()}`;
+    await page.getByPlaceholder("Add internal operational note…").fill(uniqueNote);
+    await page.getByRole("button", { name: "Post" }).click();
+    await expect(page.getByText(uniqueNote)).toBeVisible();
+    await page.getByRole("button", { name: "Close order drawer" }).click();
+
+    // Verify CSV and Excel exports via authenticated page context
+    const csvRes = await page.request.get("/api/reports/export?format=csv");
+    expect(csvRes.status()).toBe(200);
+    expect(await csvRes.text()).toContain("#KC-4081");
+
+    const xlsxRes = await page.request.get("/api/reports/export?format=xlsx");
+    expect(xlsxRes.status()).toBe(200);
+    const buf = await xlsxRes.body();
+    expect(buf.subarray(0, 2).toString("utf8")).toBe("PK");
+
+    // Verify MD read-only enforcement
+    await page.goto("/profile");
+    const logoutBtn = page.getByRole("button", { name: "Sign out" });
+    await logoutBtn.click();
+    await expect(page).toHaveURL(/\/login/);
+
+    await page.fill('input[name="email"]', "md@kchinnadurai.in");
+    await page.fill('input[name="password"]', "KcDesk!2026");
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL("/");
+
+    const mdMutateRes = await page.request.patch(
+      "/api/orders/33333333-3333-4333-8333-000000000001/status",
+      { data: { new_status: "completed" } }
+    );
+    expect(mdMutateRes.status()).toBe(403);
+
+    // Verify Staff isolation
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.fill('input[name="email"]', "staff1@kchinnadurai.in");
+    await page.fill('input[name="password"]', "KcDesk!2026");
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL("/workspace");
+
+    // Staff cannot access another staff member's order (#KC-4082 belongs to staff2)
+    const staffForbiddenRes = await page.request.get(
+      "/api/orders/33333333-3333-4333-8333-000000000002"
+    );
+    expect(staffForbiddenRes.status()).toBe(403);
+
+    // Verify unauthenticated request fails
+    const unauthRes = await request.get("/api/orders");
+    expect(unauthRes.status()).toBe(401);
+  });
+});
