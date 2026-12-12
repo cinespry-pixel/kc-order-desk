@@ -1,0 +1,386 @@
+export type UserRole = "managing_director" | "team_lead" | "staff";
+
+export type ShopifyPaymentStatus =
+  | "pending"
+  | "authorized"
+  | "paid"
+  | "partially_paid"
+  | "refunded"
+  | "partially_refunded"
+  | "voided"
+  | "expired";
+
+export type ShopifyFulfillmentStatus =
+  | "unfulfilled"
+  | "partial"
+  | "fulfilled"
+  | "restocked"
+  | "on_hold"
+  | "scheduled";
+
+export type InternalOrderStatus =
+  | "unassigned"
+  | "assigned"
+  | "processing"
+  | "packing"
+  | "ready_to_dispatch"
+  | "completed"
+  | "on_hold";
+
+export type OrderPriority = "low" | "normal" | "high" | "urgent";
+
+export type HoldReasonCode =
+  | "stock_unavailable"
+  | "customer_confirmation_pending"
+  | "customization_pending"
+  | "payment_pending"
+  | "courier_issue"
+  | "other_reason";
+
+export type ThemePreference = "light" | "dark" | "system";
+
+export interface Profile {
+  id: string;
+  role_id: UserRole;
+  full_name: string;
+  email: string;
+  phone_e164: string | null;
+  avatar_initials: string;
+  is_active: boolean;
+  theme_preference: ThemePreference;
+  last_seen_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffMember {
+  id: string;
+  staff_code: string;
+  daily_target: number;
+  is_available: boolean;
+  auto_allocate_enabled: boolean;
+  max_concurrent_orders: number;
+  shift_start_ist: string;
+  shift_end_ist: string;
+  profile?: Profile;
+}
+
+export interface OrderItem {
+  id: string;
+  order_id: string;
+  shopify_line_item_id: string;
+  product_title: string;
+  variant_title: string | null;
+  sku: string | null;
+  quantity: number;
+  fulfilled_quantity: number;
+  unit_price: number;
+  image_url: string | null;
+}
+
+export interface ShippingAddress {
+  address1?: string;
+  address2?: string;
+  city?: string;
+  province?: string;
+  zip?: string;
+  country?: string;
+}
+
+export interface Order {
+  id: string;
+  shopify_store_id: string | null;
+  shopify_order_id: string;
+  shopify_order_number: string;
+  shopify_created_at: string;
+  business_date: string;
+  customer_name: string;
+  customer_email: string | null;
+  customer_phone: string | null;
+  shipping_address: ShippingAddress;
+  shipping_method: string | null;
+  tracking_number: string | null;
+  tracking_company: string | null;
+  tracking_url: string | null;
+  currency: string;
+  total_amount: number;
+  shopify_payment_status: ShopifyPaymentStatus;
+  shopify_fulfillment_status: ShopifyFulfillmentStatus;
+  internal_status: InternalOrderStatus;
+  is_cancelled: boolean;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  priority: OrderPriority;
+  assigned_staff_id: string | null;
+  assigned_staff_name?: string | null;
+  assigned_at: string | null;
+  last_status_updated_at: string;
+  completed_at: string | null;
+  hold_reason_code: HoldReasonCode | null;
+  hold_reason_notes: string | null;
+  carried_forward_count: number;
+  due_at: string;
+  dispatch_confirmed_by: string | null;
+  dispatch_confirmed_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  items: OrderItem[];
+}
+
+export interface OrderStatusHistory {
+  id: string;
+  order_id: string;
+  changed_by: string | null;
+  changed_by_name?: string;
+  previous_status: InternalOrderStatus | null;
+  new_status: InternalOrderStatus;
+  hold_reason_code: HoldReasonCode | null;
+  notes: string | null;
+  changed_at: string;
+}
+
+export interface InternalNote {
+  id: string;
+  order_id: string;
+  author_id: string;
+  author_name?: string;
+  body: string;
+  is_pinned: boolean;
+  created_at: string;
+}
+
+export interface PendingReason {
+  code: HoldReasonCode;
+  label: string;
+  description: string;
+  requires_notes: boolean;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface ShopifyStore {
+  id: string;
+  store_name: string;
+  shop_domain: string;
+  api_version: string;
+  is_primary: boolean;
+  is_connected: boolean;
+  last_sync_at: string | null;
+  last_order_cursor: string | null;
+  last_health_check_at: string | null;
+  last_health_status: string;
+  webhook_verified: boolean;
+}
+
+export interface SyncLog {
+  id: string;
+  store_id: string | null;
+  sync_type: "initial" | "incremental" | "manual" | "webhook_recovery";
+  status: "running" | "completed" | "partial" | "failed";
+  orders_fetched: number;
+  orders_upserted: number;
+  cursor_before: string | null;
+  cursor_after: string | null;
+  error_details: Record<string, unknown> | null;
+  triggered_by: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface WebhookEvent {
+  id: string;
+  provider: "shopify" | "whatsapp";
+  external_event_id: string | null;
+  topic: string;
+  signature_valid: boolean;
+  payload: Record<string, unknown>;
+  processed: boolean;
+  error_message: string | null;
+  received_at: string;
+  processed_at: string | null;
+}
+
+export interface NotificationRecipient {
+  id: string;
+  profile_id: string | null;
+  role_label: string;
+  display_name: string;
+  phone_e164: string;
+  opted_in: boolean;
+  opted_in_at: string | null;
+  receives_management_reports: boolean;
+  receives_staff_reminders: boolean;
+  receives_escalations: boolean;
+  is_active: boolean;
+}
+
+export interface NotificationTemplate {
+  id: string;
+  template_key: string;
+  meta_template_name: string;
+  language_code: string;
+  category: string;
+  variable_mapping: string[];
+  body_preview: string;
+  is_approved: boolean;
+  is_active: boolean;
+}
+
+export interface NotificationSchedule {
+  id: string;
+  schedule_key: string;
+  label: string;
+  ist_time: string;
+  cron_expression: string;
+  report_type: string;
+  target_audience: "management" | "staff" | "all";
+  is_enabled: boolean;
+  last_run_at: string | null;
+  last_run_business_date: string | null;
+  last_run_status: string | null;
+}
+
+export interface NotificationQueueItem {
+  id: string;
+  idempotency_key: string;
+  recipient_id: string;
+  recipient_name?: string;
+  recipient_phone?: string;
+  template_id: string | null;
+  report_type: string;
+  payload: Record<string, unknown>;
+  rendered_text: string;
+  status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "dry_run";
+  attempts: number;
+  max_attempts: number;
+  next_retry_at: string;
+  scheduled_for: string;
+  sent_at: string | null;
+  meta_message_id: string | null;
+  last_error: string | null;
+  created_at: string;
+}
+
+export interface EscalationRule {
+  id: string;
+  rule_key: string;
+  label: string;
+  trigger_type:
+    | "pending_24h"
+    | "pending_48h"
+    | "pending_72h"
+    | "stale_staff_update"
+    | "target_missed"
+    | "daily_completed";
+  threshold_hours: number;
+  cooldown_hours: number;
+  notify_roles: UserRole[];
+  exclude_on_hold: boolean;
+  is_enabled: boolean;
+}
+
+export interface EscalationHistoryItem {
+  id: string;
+  idempotency_key: string;
+  rule_id: string;
+  rule_label?: string;
+  order_id: string | null;
+  order_number?: string | null;
+  staff_id: string | null;
+  staff_name?: string | null;
+  notified_roles: UserRole[];
+  summary: string;
+  triggered_at: string;
+  resolved_at: string | null;
+}
+
+export interface AuditLog {
+  id: string;
+  actor_id: string | null;
+  actor_name?: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ApplicationSettings {
+  company_profile: {
+    company_name: string;
+    desk_name: string;
+    timezone: string;
+    currency: string;
+  };
+  working_calendar: {
+    working_days: number[];
+    start_ist: string;
+    end_ist: string;
+    holidays: string[];
+  };
+  allocation_config: {
+    auto_allocate_enabled: boolean;
+    strategy: "balanced_oldest_first";
+    carry_forward_enabled: boolean;
+    preserve_incomplete_assignments: boolean;
+    max_batch_size: number;
+  };
+  whatsapp_config: {
+    dry_run: boolean;
+    api_version: string;
+    max_retries: number;
+  };
+}
+
+export interface StaffPerformanceRow {
+  staff_id: string;
+  staff_code: string;
+  full_name: string;
+  is_available: boolean;
+  daily_target: number;
+  assigned_total: number;
+  completed_count: number;
+  remaining_count: number;
+  overdue_count: number;
+  on_hold_count: number;
+  completion_pct: number;
+  avg_processing_hours: number;
+}
+
+export interface DashboardMetrics {
+  business_date_ist: string;
+  total_orders: number;
+  todays_new_orders: number;
+  previous_pending_orders: number;
+  unfulfilled_orders: number;
+  partially_fulfilled_orders: number;
+  payment_pending_orders: number;
+  fulfilled_today: number;
+  completed_today_internal: number;
+  overdue_orders: number;
+  on_hold_orders: number;
+  remaining_daily_workload: number;
+  daily_completion_pct: number;
+  staff_performance: StaffPerformanceRow[];
+  aging_buckets: Array<{ bucket: string; count: number }>;
+  fulfillment_trends: Array<{ date: string; label: string; new_orders: number; completed: number; pending: number }>;
+  pending_reason_breakdown: Array<{ code: string; label: string; count: number }>;
+  priority_orders: Order[];
+  recent_activity: AuditLog[];
+  integration_health: {
+    shopify_connected: boolean;
+    shopify_last_sync: string | null;
+    shopify_status: string;
+    whatsapp_configured: boolean;
+    whatsapp_dry_run: boolean;
+    queue_pending: number;
+    queue_failed: number;
+  };
+}
+
+export interface SessionContext {
+  user: Profile;
+  staffProfile: StaffMember | null;
+  isDevFixture: boolean;
+}

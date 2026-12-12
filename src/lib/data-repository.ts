@@ -1,0 +1,1446 @@
+import crypto from "crypto";
+import { cookies } from "next/headers";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  createSupabaseServerClient,
+  isSupabaseServerConfigured,
+} from "@/lib/supabase/server";
+import { computeBalancedAllocations } from "@/lib/operations/allocation";
+import { evaluateEscalationRules } from "@/lib/operations/escalations";
+import { computeDashboardMetrics } from "@/lib/operations/metrics";
+import {
+  buildDailyClosingReportText,
+  buildMorningManagementReportText,
+  buildStaffReportText,
+} from "@/lib/operations/reports";
+import {
+  dispatchWhatsAppMessage,
+  getWhatsAppServerConfig,
+} from "@/lib/integrations/whatsapp";
+import {
+  createExplicitShopifyFulfillment,
+  fetchShopifyOrdersPage,
+  getShopifyServerConfig,
+  normalizeShopifyGraphqlOrder,
+  testShopifyConnection,
+} from "@/lib/integrations/shopify";
+import { getIstBusinessDate, getIstTimeHHMM, isWorkingDayIst } from "@/lib/timezone";
+import type {
+  ApplicationSettings,
+  AuditLog,
+  DashboardMetrics,
+  EscalationHistoryItem,
+  EscalationRule,
+  HoldReasonCode,
+  InternalNote,
+  InternalOrderStatus,
+  NotificationQueueItem,
+  NotificationRecipient,
+  NotificationSchedule,
+  NotificationTemplate,
+  Order,
+  OrderPriority,
+  OrderStatusHistory,
+  PendingReason,
+  Profile,
+  SessionContext,
+  ShopifyStore,
+  StaffMember,
+  SyncLog,
+  UserRole,
+  WebhookEvent,
+} from "@/lib/types";
+
+export const DEV_SESSION_COOKIE = "kc_dev_uid";
+
+export function isDevFixtureMode(): boolean {
+  if (isSupabaseServerConfigured()) return false;
+  return process.env.KC_DEV_FIXTURE_MODE === "true" || process.env.NODE_ENV !== "production";
+}
+
+async function getDevLib() {
+  return await import("@/lib/dev-fixtures");
+}
+
+export async function getCurrentSession(): Promise<SessionContext | null> {
+  if (isDevFixtureMode()) {
+    const cookieStore = await cookies();
+    const uid = cookieStore.get(DEV_SESSION_COOKIE)?.value;
+    if (!uid) return null;
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    const profile = state.profiles.find((p) => p.id === uid && p.is_active);
+    if (!profile) return null;
+    const staffProfile =
+      state.staffMembers.find((s) => s.id === profile.id) || null;
+    return { user: profile, staffProfile, isDevFixture: true };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return null;
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("id", user.id)
+    .single();
+
+  if (!profile || !profile.is_active) return null;
+
+  let staffProfile: StaffMember | null = null;
+  if (profile.role_id === "staff") {
+    const { data: sm } = await supabase
+      .from("staff_members")
+      .select("*")
+      .eq("id", profile.id)
+      .single();
+    if (sm) staffProfile = { ...sm, profile };
+  }
+
+  return { user: profile as Profile, staffProfile, isDevFixture: false };
+}
+
+export async function listOrdersForSession(
+  session: SessionContext,
+  filters: {
+    search?: string;
+    internalStatus?: string;
+    paymentStatus?: string;
+    fulfillmentStatus?: string;
+    assignedStaffId?: string;
+    priority?: string;
+    overdueOnly?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
+  } = {}
+): Promise<Order[]> {
+  let orders: Order[] = [];
+
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    orders = state.orders;
+  } else {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return [];
+    let query = supabase
+      .from("orders")
+      .select("*, items:order_items(*), staff:staff_members(id, profile:profiles(full_name))")
+      .order("shopify_created_at", { ascending: false });
+
+    if (session.user.role_id === "staff") {
+      query = query.eq("assigned_staff_id", session.user.id);
+    }
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    orders = (data || []).map((row) => {
+      const staffJoined = row.staff as { profile?: { full_name?: string } } | null;
+      return {
+        ...row,
+        total_amount: Number(row.total_amount),
+        assigned_staff_name: staffJoined?.profile?.full_name || null,
+        items: (row.items || []).map((it: Record<string, unknown>) => ({
+          ...it,
+          unit_price: Number(it.unit_price),
+        })),
+      } as Order;
+    });
+  }
+
+  // Enforce staff order isolation in all layers
+  if (session.user.role_id === "staff") {
+    orders = orders.filter((o) => o.assigned_staff_id === session.user.id);
+  }
+
+  const now = Date.now();
+  return orders.filter((o) => {
+    if (filters.internalStatus && filters.internalStatus !== "all") {
+      if (o.internal_status !== filters.internalStatus) return false;
+    }
+    if (filters.paymentStatus && filters.paymentStatus !== "all") {
+      if (filters.paymentStatus === "pending_group") {
+        if (
+          o.shopify_payment_status !== "pending" &&
+          o.shopify_payment_status !== "authorized" &&
+          o.shopify_payment_status !== "partially_paid"
+        ) {
+          return false;
+        }
+      } else if (o.shopify_payment_status !== filters.paymentStatus) {
+        return false;
+      }
+    }
+    if (filters.fulfillmentStatus && filters.fulfillmentStatus !== "all") {
+      if (filters.fulfillmentStatus === "unfulfilled_group") {
+        if (
+          o.is_cancelled ||
+          (o.shopify_fulfillment_status !== "unfulfilled" &&
+            o.shopify_fulfillment_status !== "partial")
+        ) {
+          return false;
+        }
+      } else if (o.shopify_fulfillment_status !== filters.fulfillmentStatus) {
+        return false;
+      }
+    }
+    if (filters.assignedStaffId && filters.assignedStaffId !== "all") {
+      if (filters.assignedStaffId === "unassigned") {
+        if (o.assigned_staff_id !== null) return false;
+      } else if (o.assigned_staff_id !== filters.assignedStaffId) {
+        return false;
+      }
+    }
+    if (filters.priority && filters.priority !== "all") {
+      if (o.priority !== filters.priority) return false;
+    }
+    if (filters.overdueOnly) {
+      const overdue =
+        !o.is_cancelled &&
+        o.internal_status !== "completed" &&
+        o.shopify_fulfillment_status !== "fulfilled" &&
+        now > new Date(o.due_at).getTime();
+      if (!overdue) return false;
+    }
+    if (filters.dateFrom && o.business_date < filters.dateFrom) return false;
+    if (filters.dateTo && o.business_date > filters.dateTo) return false;
+
+    if (filters.search && filters.search.trim() !== "") {
+      const q = filters.search.trim().toLowerCase();
+      const hay = [
+        o.shopify_order_number,
+        o.customer_name,
+        o.customer_phone || "",
+        o.assigned_staff_name || "",
+        ...o.items.map((i) => `${i.product_title} ${i.sku || ""}`),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+export async function getOrderDetailForSession(
+  session: SessionContext,
+  orderId: string
+): Promise<{
+  order: Order;
+  history: OrderStatusHistory[];
+  notes: InternalNote[];
+} | null> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    const order = state.orders.find((o) => o.id === orderId);
+    if (!order) return null;
+    if (session.user.role_id === "staff" && order.assigned_staff_id !== session.user.id) {
+      throw new Error("FORBIDDEN");
+    }
+    return {
+      order,
+      history: state.statusHistory
+        .filter((h) => h.order_id === orderId)
+        .sort((a, b) => b.changed_at.localeCompare(a.changed_at)),
+      notes: state.internalNotes
+        .filter((n) => n.order_id === orderId)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return null;
+
+  const { data: row } = await supabase
+    .from("orders")
+    .select("*, items:order_items(*), staff:staff_members(id, profile:profiles(full_name))")
+    .eq("id", orderId)
+    .single();
+
+  if (!row) return null;
+  if (session.user.role_id === "staff" && row.assigned_staff_id !== session.user.id) {
+    throw new Error("FORBIDDEN");
+  }
+
+  const [{ data: history }, { data: notes }] = await Promise.all([
+    supabase
+      .from("order_status_history")
+      .select("*, actor:profiles(full_name)")
+      .eq("order_id", orderId)
+      .order("changed_at", { ascending: false }),
+    supabase
+      .from("internal_notes")
+      .select("*, author:profiles(full_name)")
+      .eq("order_id", orderId)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const staffJoined = row.staff as { profile?: { full_name?: string } } | null;
+  const order: Order = {
+    ...row,
+    total_amount: Number(row.total_amount),
+    assigned_staff_name: staffJoined?.profile?.full_name || null,
+    items: (row.items || []).map((it: Record<string, unknown>) => ({
+      ...it,
+      unit_price: Number(it.unit_price),
+    })),
+  } as Order;
+
+  return {
+    order,
+    history: (history || []).map((h) => ({
+      ...h,
+      changed_by_name: (h.actor as { full_name?: string } | null)?.full_name || "System",
+    })) as OrderStatusHistory[],
+    notes: (notes || []).map((n) => ({
+      ...n,
+      author_name: (n.author as { full_name?: string } | null)?.full_name || "Staff",
+    })) as InternalNote[],
+  };
+}
+
+export async function getDashboardDataForSession(
+  session: SessionContext,
+  options: { dateFrom?: string; dateTo?: string } = {}
+): Promise<DashboardMetrics> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    return computeDashboardMetrics({
+      orders:
+        session.user.role_id === "staff"
+          ? state.orders.filter((o) => o.assigned_staff_id === session.user.id)
+          : state.orders,
+      staff:
+        session.user.role_id === "staff"
+          ? state.staffMembers.filter((s) => s.id === session.user.id)
+          : state.staffMembers,
+      pendingReasons: state.pendingReasons,
+      auditLogs: state.auditLogs,
+      shopifyStore: state.shopifyStore,
+      queue: state.queue,
+      whatsappDryRun: state.settings.whatsapp_config.dry_run,
+      whatsappConfigured: Boolean(getWhatsAppServerConfig()),
+      dateFrom: options.dateFrom,
+      dateTo: options.dateTo,
+    });
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+
+  const [orders, staff, pendingReasons, auditLogs, storesRes, queueRes, settingsRes] =
+    await Promise.all([
+      listOrdersForSession(session),
+      listStaffMembers(session),
+      listPendingReasons(session),
+      listAuditLogs(session, 12),
+      supabase.from("shopify_stores").select("*").eq("is_primary", true).maybeSingle(),
+      supabase.from("notification_queue").select("*").order("created_at", { ascending: false }).limit(100),
+      supabase.from("application_settings").select("*"),
+    ]);
+
+  const waSetting = settingsRes.data?.find((s) => s.key === "whatsapp_config")?.value as
+    | { dry_run?: boolean }
+    | undefined;
+
+  return computeDashboardMetrics({
+    orders,
+    staff,
+    pendingReasons,
+    auditLogs,
+    shopifyStore: (storesRes.data as ShopifyStore | null) || null,
+    queue: (queueRes.data || []) as NotificationQueueItem[],
+    whatsappDryRun: waSetting?.dry_run ?? process.env.WHATSAPP_DRY_RUN !== "false",
+    whatsappConfigured: Boolean(getWhatsAppServerConfig()),
+    dateFrom: options.dateFrom,
+    dateTo: options.dateTo,
+  });
+}
+
+export async function listStaffMembers(session: SessionContext): Promise<StaffMember[]> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    return readDevState().staffMembers;
+  }
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+  const { data } = await supabase
+    .from("staff_members")
+    .select("*, profile:profiles(*)")
+    .order("staff_code", { ascending: true });
+  return (data || []) as StaffMember[];
+}
+
+export async function listTeamProfiles(session: SessionContext): Promise<{
+  profiles: Profile[];
+  staffMembers: StaffMember[];
+}> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    return { profiles: state.profiles, staffMembers: state.staffMembers };
+  }
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return { profiles: [], staffMembers: [] };
+  const [{ data: profiles }, { data: staffMembers }] = await Promise.all([
+    supabase.from("profiles").select("*").order("created_at", { ascending: true }),
+    supabase.from("staff_members").select("*, profile:profiles(*)").order("staff_code", { ascending: true }),
+  ]);
+  return {
+    profiles: (profiles || []) as Profile[],
+    staffMembers: (staffMembers || []) as StaffMember[],
+  };
+}
+
+export async function listPendingReasons(session: SessionContext): Promise<PendingReason[]> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    return readDevState().pendingReasons;
+  }
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+  const { data } = await supabase.from("pending_reasons").select("*").order("sort_order");
+  return (data || []) as PendingReason[];
+}
+
+export async function listAuditLogs(session: SessionContext, limit = 100): Promise<AuditLog[]> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    return readDevState().auditLogs.slice(0, limit);
+  }
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+  const { data } = await supabase
+    .from("audit_logs")
+    .select("*, actor:profiles(full_name)")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  return (data || []).map((row) => ({
+    ...row,
+    actor_name: (row.actor as { full_name?: string } | null)?.full_name || "System",
+  })) as AuditLog[];
+}
+
+export async function updateOrderStatus(
+  session: SessionContext,
+  orderId: string,
+  input: {
+    new_status: InternalOrderStatus;
+    hold_reason_code?: HoldReasonCode | null;
+    hold_reason_notes?: string | null;
+    notes?: string | null;
+    priority?: OrderPriority;
+  }
+): Promise<Order> {
+  if (session.user.role_id === "managing_director") {
+    throw new Error("Managing Director has read-only operational access");
+  }
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const idx = state.orders.findIndex((o) => o.id === orderId);
+    if (idx === -1) throw new Error("Order not found");
+    const order = state.orders[idx];
+    if (session.user.role_id === "staff" && order.assigned_staff_id !== session.user.id) {
+      throw new Error("Staff can only update assigned orders");
+    }
+    const prev = order.internal_status;
+    const nowIso = new Date().toISOString();
+    const updated: Order = {
+      ...order,
+      internal_status: input.new_status,
+      priority: input.priority ?? order.priority,
+      hold_reason_code: input.new_status === "on_hold" ? input.hold_reason_code ?? null : null,
+      hold_reason_notes: input.new_status === "on_hold" ? input.hold_reason_notes ?? null : null,
+      completed_at: input.new_status === "completed" ? order.completed_at || nowIso : null,
+      last_status_updated_at: nowIso,
+      updated_at: nowIso,
+      version: order.version + 1,
+    };
+    state.orders[idx] = updated;
+    state.statusHistory.unshift({
+      id: newUuid(),
+      order_id: order.id,
+      changed_by: session.user.id,
+      changed_by_name: session.user.full_name,
+      previous_status: prev,
+      new_status: input.new_status,
+      hold_reason_code: updated.hold_reason_code,
+      notes: input.notes ?? null,
+      changed_at: nowIso,
+    });
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: session.user.id,
+      actor_name: session.user.full_name,
+      action: "order_status_updated",
+      entity_type: "orders",
+      entity_id: order.id,
+      metadata: {
+        order_number: order.shopify_order_number,
+        from: prev,
+        to: input.new_status,
+        hold_reason: updated.hold_reason_code,
+      },
+      created_at: nowIso,
+    });
+    writeDevState(state);
+    return updated;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+
+  const { data, error } = await supabase.rpc("update_order_status_tx", {
+    p_order_id: orderId,
+    p_actor_id: session.user.id,
+    p_new_status: input.new_status,
+    p_hold_reason_code: input.hold_reason_code ?? null,
+    p_hold_reason_notes: input.hold_reason_notes ?? null,
+    p_notes: input.notes ?? null,
+  });
+
+  if (error) throw new Error(error.message);
+  if (input.priority && session.user.role_id === "team_lead") {
+    await supabase.from("orders").update({ priority: input.priority }).eq("id", orderId);
+  }
+  const detail = await getOrderDetailForSession(session, orderId);
+  return detail?.order || (data as Order);
+}
+
+export async function addOrderNote(
+  session: SessionContext,
+  orderId: string,
+  body: string,
+  isPinned = false
+): Promise<InternalNote> {
+  if (session.user.role_id === "managing_director") {
+    throw new Error("Managing Director has read-only operational access");
+  }
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const order = state.orders.find((o) => o.id === orderId);
+    if (!order) throw new Error("Order not found");
+    if (session.user.role_id === "staff" && order.assigned_staff_id !== session.user.id) {
+      throw new Error("Forbidden");
+    }
+    const note: InternalNote = {
+      id: newUuid(),
+      order_id: orderId,
+      author_id: session.user.id,
+      author_name: session.user.full_name,
+      body,
+      is_pinned: isPinned,
+      created_at: new Date().toISOString(),
+    };
+    state.internalNotes.unshift(note);
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: session.user.id,
+      actor_name: session.user.full_name,
+      action: "internal_note_added",
+      entity_type: "orders",
+      entity_id: orderId,
+      metadata: { order_number: order.shopify_order_number },
+      created_at: note.created_at,
+    });
+    writeDevState(state);
+    return note;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+  const { data, error } = await supabase
+    .from("internal_notes")
+    .insert({ order_id: orderId, author_id: session.user.id, body, is_pinned: isPinned })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return { ...data, author_name: session.user.full_name } as InternalNote;
+}
+
+export async function runAutoAllocation(
+  actorId: string | null,
+  isDev: boolean
+): Promise<{ assignedCount: number; decisions: Array<{ orderId: string; orderNumber: string; staffId: string; staffName: string }> }> {
+  if (isDev) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    if (!state.settings.allocation_config.auto_allocate_enabled && !actorId) {
+      return { assignedCount: 0, decisions: [] };
+    }
+    const decisions = computeBalancedAllocations(state.orders, state.staffMembers, {
+      maxBatch: state.settings.allocation_config.max_batch_size,
+    });
+    const nowIso = new Date().toISOString();
+    for (const d of decisions) {
+      const idx = state.orders.findIndex((o) => o.id === d.orderId);
+      if (idx === -1) continue;
+      const o = state.orders[idx];
+      if (o.internal_status !== "unassigned" || o.assigned_staff_id) continue;
+      state.orders[idx] = {
+        ...o,
+        assigned_staff_id: d.staffId,
+        assigned_staff_name: d.staffName,
+        assigned_at: nowIso,
+        internal_status: "assigned",
+        last_status_updated_at: nowIso,
+        updated_at: nowIso,
+        version: o.version + 1,
+      };
+      state.statusHistory.unshift({
+        id: newUuid(),
+        order_id: o.id,
+        changed_by: actorId,
+        changed_by_name: actorId ? "Team Lead" : "Auto-Allocator",
+        previous_status: "unassigned",
+        new_status: "assigned",
+        hold_reason_code: null,
+        notes: `Balanced auto-allocation to ${d.staffName}`,
+        changed_at: nowIso,
+      });
+    }
+    if (decisions.length > 0) {
+      state.auditLogs.unshift({
+        id: newUuid(),
+        actor_id: actorId,
+        actor_name: actorId ? "Karthik Narayanan" : "System Cron",
+        action: "auto_allocate_orders",
+        entity_type: "orders",
+        entity_id: null,
+        metadata: { assigned_count: decisions.length },
+        created_at: nowIso,
+      });
+      writeDevState(state);
+    }
+    return { assignedCount: decisions.length, decisions };
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin not configured");
+  const { data, error } = await admin.rpc("allocate_orders_transactional", {
+    p_actor_id: actorId,
+    p_business_date: getIstBusinessDate(),
+    p_max_batch: 200,
+  });
+  if (error) throw new Error(error.message);
+  const rows = (data || []) as Array<{
+    assigned_order_id: string;
+    assigned_staff_id: string;
+    order_number: string;
+  }>;
+  return {
+    assignedCount: rows.length,
+    decisions: rows.map((r) => ({
+      orderId: r.assigned_order_id,
+      orderNumber: r.order_number,
+      staffId: r.assigned_staff_id,
+      staffName: r.assigned_staff_id,
+    })),
+  };
+}
+
+export async function runBulkOrderAction(
+  session: SessionContext,
+  input: {
+    order_ids: string[];
+    action: "assign" | "status" | "priority";
+    staff_id?: string;
+    new_status?: InternalOrderStatus;
+    hold_reason_code?: HoldReasonCode | null;
+    hold_reason_notes?: string | null;
+    priority?: OrderPriority;
+  }
+): Promise<{ updatedCount: number }> {
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only Team Lead can perform bulk order operations");
+  }
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    for (const id of input.order_ids) {
+      const idx = state.orders.findIndex((o) => o.id === id);
+      if (idx === -1) continue;
+      const o = state.orders[idx];
+
+      if (input.action === "assign" && input.staff_id) {
+        const staff = state.profiles.find((p) => p.id === input.staff_id);
+        if (!staff) throw new Error("Target staff not found");
+        const prev = o.internal_status;
+        state.orders[idx] = {
+          ...o,
+          assigned_staff_id: staff.id,
+          assigned_staff_name: staff.full_name,
+          assigned_at: nowIso,
+          internal_status: o.internal_status === "unassigned" ? "assigned" : o.internal_status,
+          last_status_updated_at: nowIso,
+          updated_at: nowIso,
+          version: o.version + 1,
+        };
+        state.statusHistory.unshift({
+          id: newUuid(),
+          order_id: o.id,
+          changed_by: session.user.id,
+          changed_by_name: session.user.full_name,
+          previous_status: prev,
+          new_status: state.orders[idx].internal_status,
+          hold_reason_code: null,
+          notes: `Assigned to ${staff.full_name}`,
+          changed_at: nowIso,
+        });
+        updatedCount++;
+      } else if (input.action === "status" && input.new_status) {
+        await updateOrderStatus(session, id, {
+          new_status: input.new_status,
+          hold_reason_code: input.hold_reason_code,
+          hold_reason_notes: input.hold_reason_notes,
+          notes: "Bulk status update",
+        });
+        updatedCount++;
+      } else if (input.action === "priority" && input.priority) {
+        state.orders[idx] = { ...o, priority: input.priority, updated_at: nowIso };
+        updatedCount++;
+      }
+    }
+
+    if (input.action !== "status") {
+      state.auditLogs.unshift({
+        id: newUuid(),
+        actor_id: session.user.id,
+        actor_name: session.user.full_name,
+        action: `bulk_${input.action}`,
+        entity_type: "orders",
+        entity_id: null,
+        metadata: { count: updatedCount },
+        created_at: nowIso,
+      });
+      writeDevState(state);
+    }
+    return { updatedCount };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+
+  let updatedCount = 0;
+  for (const id of input.order_ids) {
+    if (input.action === "assign" && input.staff_id) {
+      await supabase
+        .from("order_assignments")
+        .update({ is_active: false, released_at: new Date().toISOString() })
+        .eq("order_id", id)
+        .eq("is_active", true);
+      await supabase.from("order_assignments").insert({
+        order_id: id,
+        staff_id: input.staff_id,
+        assigned_by: session.user.id,
+        assignment_type: "bulk",
+        business_date: getIstBusinessDate(),
+        is_active: true,
+      });
+      await supabase
+        .from("orders")
+        .update({
+          assigned_staff_id: input.staff_id,
+          assigned_at: new Date().toISOString(),
+          internal_status: "assigned",
+          last_status_updated_at: new Date().toISOString(),
+        })
+        .eq("id", id);
+      updatedCount++;
+    } else if (input.action === "status" && input.new_status) {
+      await updateOrderStatus(session, id, {
+        new_status: input.new_status,
+        hold_reason_code: input.hold_reason_code,
+        hold_reason_notes: input.hold_reason_notes,
+      });
+      updatedCount++;
+    } else if (input.action === "priority" && input.priority) {
+      await supabase.from("orders").update({ priority: input.priority }).eq("id", id);
+      updatedCount++;
+    }
+  }
+  return { updatedCount };
+}
+
+export async function confirmAndFulfillShopifyOrder(
+  session: SessionContext,
+  orderId: string,
+  input: {
+    tracking_number: string;
+    tracking_company: string;
+    tracking_url?: string;
+    notify_customer: boolean;
+  }
+): Promise<Order> {
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only an authorized Team Lead may trigger Shopify fulfillment");
+  }
+
+  const detail = await getOrderDetailForSession(session, orderId);
+  if (!detail) throw new Error("Order not found");
+  const { order } = detail;
+
+  if (order.internal_status !== "ready_to_dispatch" && order.internal_status !== "completed") {
+    throw new Error("Order must be Ready to Dispatch or Completed internally before Shopify fulfillment");
+  }
+
+  const shopifyConfig = getShopifyServerConfig();
+  if (shopifyConfig) {
+    await createExplicitShopifyFulfillment(shopifyConfig, {
+      shopifyOrderId: order.shopify_order_id,
+      trackingNumber: input.tracking_number,
+      trackingCompany: input.tracking_company,
+      trackingUrl: input.tracking_url,
+      notifyCustomer: input.notify_customer,
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const idx = state.orders.findIndex((o) => o.id === orderId);
+    state.orders[idx] = {
+      ...state.orders[idx],
+      shopify_fulfillment_status: "fulfilled",
+      internal_status: "completed",
+      completed_at: state.orders[idx].completed_at || nowIso,
+      tracking_number: input.tracking_number,
+      tracking_company: input.tracking_company,
+      tracking_url: input.tracking_url || null,
+      dispatch_confirmed_by: session.user.id,
+      dispatch_confirmed_at: nowIso,
+      updated_at: nowIso,
+      items: state.orders[idx].items.map((it) => ({
+        ...it,
+        fulfilled_quantity: it.quantity,
+      })),
+    };
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: session.user.id,
+      actor_name: session.user.full_name,
+      action: "shopify_explicit_fulfillment",
+      entity_type: "orders",
+      entity_id: orderId,
+      metadata: {
+        order_number: order.shopify_order_number,
+        tracking_number: input.tracking_number,
+        carrier: input.tracking_company,
+      },
+      created_at: nowIso,
+    });
+    writeDevState(state);
+    return state.orders[idx];
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+  const { data, error } = await supabase
+    .from("orders")
+    .update({
+      shopify_fulfillment_status: "fulfilled",
+      internal_status: "completed",
+      completed_at: order.completed_at || nowIso,
+      tracking_number: input.tracking_number,
+      tracking_company: input.tracking_company,
+      tracking_url: input.tracking_url || null,
+      dispatch_confirmed_by: session.user.id,
+      dispatch_confirmed_at: nowIso,
+    })
+    .eq("id", orderId)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return data as Order;
+}
+
+export async function getIntegrationsAndSettings(session: SessionContext): Promise<{
+  shopifyStore: ShopifyStore | null;
+  syncLogs: SyncLog[];
+  webhookEvents: WebhookEvent[];
+  recipients: NotificationRecipient[];
+  templates: NotificationTemplate[];
+  schedules: NotificationSchedule[];
+  queue: NotificationQueueItem[];
+  escalationRules: EscalationRule[];
+  escalationHistory: EscalationHistoryItem[];
+  settings: ApplicationSettings;
+}> {
+  if (session.isDevFixture) {
+    const { readDevState } = await getDevLib();
+    const state = readDevState();
+    return {
+      shopifyStore: state.shopifyStore,
+      syncLogs: state.syncLogs,
+      webhookEvents: state.webhookEvents,
+      recipients: state.recipients,
+      templates: state.templates,
+      schedules: state.schedules,
+      queue: state.queue,
+      escalationRules: state.escalationRules,
+      escalationHistory: state.escalationHistory,
+      settings: state.settings,
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase not configured");
+
+  const [
+    storeRes,
+    syncRes,
+    whRes,
+    recRes,
+    tmplRes,
+    schedRes,
+    queueRes,
+    ruleRes,
+    escHistRes,
+    appSettingsRes,
+  ] = await Promise.all([
+    supabase.from("shopify_stores").select("*").eq("is_primary", true).maybeSingle(),
+    supabase.from("sync_logs").select("*").order("started_at", { ascending: false }).limit(30),
+    supabase.from("webhook_events").select("*").order("received_at", { ascending: false }).limit(40),
+    supabase.from("notification_recipients").select("*").order("role_label"),
+    supabase.from("notification_templates").select("*").order("template_key"),
+    supabase.from("notification_schedules").select("*").order("ist_time"),
+    supabase.from("notification_queue").select("*, recipient:notification_recipients(display_name, phone_e164)").order("created_at", { ascending: false }).limit(60),
+    supabase.from("escalation_rules").select("*").order("threshold_hours"),
+    supabase.from("escalation_history").select("*, rule:escalation_rules(label)").order("triggered_at", { ascending: false }).limit(50),
+    supabase.from("application_settings").select("*"),
+  ]);
+
+  const mapSetting = <T,>(k: string, fallback: T): T =>
+    ((appSettingsRes.data?.find((r) => r.key === k)?.value as T | undefined) ?? fallback);
+
+  return {
+    shopifyStore: (storeRes.data as ShopifyStore | null) || null,
+    syncLogs: (syncRes.data || []) as SyncLog[],
+    webhookEvents: (whRes.data || []) as WebhookEvent[],
+    recipients: (recRes.data || []) as NotificationRecipient[],
+    templates: (tmplRes.data || []) as NotificationTemplate[],
+    schedules: (schedRes.data || []) as NotificationSchedule[],
+    queue: (queueRes.data || []).map((q) => {
+      const rec = q.recipient as { display_name?: string; phone_e164?: string } | null;
+      return {
+        ...q,
+        recipient_name: rec?.display_name,
+        recipient_phone: rec?.phone_e164,
+      };
+    }) as NotificationQueueItem[],
+    escalationRules: (ruleRes.data || []) as EscalationRule[],
+    escalationHistory: (escHistRes.data || []).map((e) => ({
+      ...e,
+      rule_label: (e.rule as { label?: string } | null)?.label,
+    })) as EscalationHistoryItem[],
+    settings: {
+      company_profile: mapSetting("company_profile", {
+        company_name: "K. Chinnadurai & Co.",
+        desk_name: "KC Order Desk",
+        timezone: "Asia/Kolkata",
+        currency: "INR",
+      }),
+      working_calendar: mapSetting("working_calendar", {
+        working_days: [1, 2, 3, 4, 5, 6],
+        start_ist: "09:00",
+        end_ist: "18:30",
+        holidays: [],
+      }),
+      allocation_config: mapSetting("allocation_config", {
+        auto_allocate_enabled: true,
+        strategy: "balanced_oldest_first",
+        carry_forward_enabled: true,
+        preserve_incomplete_assignments: true,
+        max_batch_size: 200,
+      }),
+      whatsapp_config: mapSetting("whatsapp_config", {
+        dry_run: true,
+        api_version: "v21.0",
+        max_retries: 4,
+      }),
+    },
+  };
+}
+
+export async function runShopifySync(
+  actorId: string | null,
+  syncType: "initial" | "incremental" | "manual" | "webhook_recovery",
+  isDev: boolean
+): Promise<{ fetched: number; upserted: number; mode: "live" | "unconfigured"; message: string }> {
+  const config = getShopifyServerConfig();
+
+  if (isDev) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const nowIso = new Date().toISOString();
+
+    if (!config) {
+      state.syncLogs.unshift({
+        id: newUuid(),
+        store_id: state.shopifyStore.id,
+        sync_type: syncType,
+        status: "completed",
+        orders_fetched: 0,
+        orders_upserted: 0,
+        cursor_before: state.shopifyStore.last_order_cursor,
+        cursor_after: state.shopifyStore.last_order_cursor,
+        error_details: { note: "SHOPIFY_ADMIN_API_TOKEN not configured; dry fixture check passed" },
+        triggered_by: actorId,
+        started_at: nowIso,
+        finished_at: nowIso,
+      });
+      state.shopifyStore.last_health_check_at = nowIso;
+      writeDevState(state);
+      return {
+        fetched: 0,
+        upserted: 0,
+        mode: "unconfigured",
+        message: "Shopify API credentials not configured in environment; sync log recorded.",
+      };
+    }
+
+    // Live Shopify GraphQL Admin API sync into state
+    let cursor: string | null = syncType === "initial" ? null : state.shopifyStore.last_order_cursor;
+    let hasNext = true;
+    let fetched = 0;
+    let upserted = 0;
+    const updatedSinceIso =
+      syncType === "incremental" && state.shopifyStore.last_sync_at
+        ? state.shopifyStore.last_sync_at
+        : null;
+
+    while (hasNext) {
+      const page = await fetchShopifyOrdersPage(config, { after: cursor, updatedSinceIso, first: 50 });
+      for (const edge of page.edges) {
+        fetched++;
+        const normalized = normalizeShopifyGraphqlOrder(edge.node, state.shopifyStore.id);
+        const existingIdx = state.orders.findIndex(
+          (o) => o.shopify_order_id === normalized.shopify_order_id
+        );
+        if (existingIdx >= 0) {
+          const prev = state.orders[existingIdx];
+          state.orders[existingIdx] = {
+            ...prev,
+            ...normalized,
+            id: prev.id,
+            internal_status: prev.internal_status,
+            assigned_staff_id: prev.assigned_staff_id,
+            assigned_staff_name: prev.assigned_staff_name,
+            updated_at: nowIso,
+          };
+        } else {
+          const id = newUuid();
+          state.orders.unshift({
+            ...normalized,
+            id,
+            internal_status: "unassigned",
+            priority: "normal",
+            assigned_staff_id: null,
+            assigned_staff_name: null,
+            assigned_at: null,
+            last_status_updated_at: nowIso,
+            completed_at: null,
+            hold_reason_code: null,
+            hold_reason_notes: null,
+            carried_forward_count: 0,
+            dispatch_confirmed_by: null,
+            dispatch_confirmed_at: null,
+            version: 1,
+            created_at: nowIso,
+            updated_at: nowIso,
+            items: normalized.items.map((it) => ({ ...it, order_id: id })),
+          });
+        }
+        upserted++;
+      }
+      cursor = page.pageInfo.endCursor;
+      hasNext = page.pageInfo.hasNextPage;
+    }
+
+    state.shopifyStore.is_connected = true;
+    state.shopifyStore.last_sync_at = nowIso;
+    state.shopifyStore.last_order_cursor = cursor;
+    state.shopifyStore.last_health_status = "healthy";
+    state.syncLogs.unshift({
+      id: newUuid(),
+      store_id: state.shopifyStore.id,
+      sync_type: syncType,
+      status: "completed",
+      orders_fetched: fetched,
+      orders_upserted: upserted,
+      cursor_before: null,
+      cursor_after: cursor,
+      error_details: null,
+      triggered_by: actorId,
+      started_at: nowIso,
+      finished_at: new Date().toISOString(),
+    });
+    writeDevState(state);
+    return { fetched, upserted, mode: "live", message: `Synced ${upserted} orders from Shopify.` };
+  }
+
+  // Production Supabase mode
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+  if (!config) {
+    await admin.from("sync_logs").insert({
+      sync_type: syncType,
+      status: "failed",
+      error_details: { message: "SHOPIFY_ADMIN_API_TOKEN missing" },
+      triggered_by: actorId,
+      finished_at: new Date().toISOString(),
+    });
+    return {
+      fetched: 0,
+      upserted: 0,
+      mode: "unconfigured",
+      message: "Shopify API credentials not configured.",
+    };
+  }
+
+  const { data: store } = await admin
+    .from("shopify_stores")
+    .select("*")
+    .eq("is_primary", true)
+    .maybeSingle();
+
+  let cursor: string | null = syncType === "initial" ? null : store?.last_order_cursor || null;
+  let hasNext = true;
+  let fetched = 0;
+  let upserted = 0;
+
+  while (hasNext) {
+    const page = await fetchShopifyOrdersPage(config, {
+      after: cursor,
+      updatedSinceIso: syncType === "incremental" ? store?.last_sync_at : null,
+      first: 50,
+    });
+    for (const edge of page.edges) {
+      fetched++;
+      const normalized = normalizeShopifyGraphqlOrder(edge.node, store?.id || null);
+      const { items, ...orderFields } = normalized;
+      const { data: upsertedOrder } = await admin
+        .from("orders")
+        .upsert(orderFields, { onConflict: "shopify_order_id" })
+        .select("id")
+        .single();
+      if (upsertedOrder?.id && items.length > 0) {
+        await admin.from("order_items").upsert(
+          items.map((it) => ({
+            order_id: upsertedOrder.id,
+            shopify_line_item_id: it.shopify_line_item_id,
+            product_title: it.product_title,
+            variant_title: it.variant_title,
+            sku: it.sku,
+            quantity: it.quantity,
+            fulfilled_quantity: it.fulfilled_quantity,
+            unit_price: it.unit_price,
+            image_url: it.image_url,
+          })),
+          { onConflict: "order_id,shopify_line_item_id" }
+        );
+      }
+      upserted++;
+    }
+    cursor = page.pageInfo.endCursor;
+    hasNext = page.pageInfo.hasNextPage;
+  }
+
+  await admin.from("sync_logs").insert({
+    store_id: store?.id || null,
+    sync_type: syncType,
+    status: "completed",
+    orders_fetched: fetched,
+    orders_upserted: upserted,
+    cursor_after: cursor,
+    triggered_by: actorId,
+    finished_at: new Date().toISOString(),
+  });
+
+  if (store?.id) {
+    await admin
+      .from("shopify_stores")
+      .update({
+        is_connected: true,
+        last_sync_at: new Date().toISOString(),
+        last_order_cursor: cursor,
+        last_health_status: "healthy",
+      })
+      .eq("id", store.id);
+  }
+
+  return { fetched, upserted, mode: "live", message: `Synced ${upserted} orders from Shopify.` };
+}
+
+export async function testShopifyConnectionAction(session: SessionContext) {
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only Team Lead can test Shopify credentials");
+  }
+  const config = getShopifyServerConfig();
+  if (!config) {
+    return {
+      connected: false,
+      message: "SHOPIFY_STORE_DOMAIN and SHOPIFY_ADMIN_API_TOKEN are not set in server environment.",
+    };
+  }
+  const shop = await testShopifyConnection(config);
+  return {
+    connected: true,
+    shop,
+    message: `Connected to ${shop.name} (${shop.primaryDomain.host})`,
+  };
+}
+
+export async function sendWhatsAppReportOrTest(params: {
+  session: SessionContext;
+  reportType:
+    | "morning_management_report"
+    | "staff_allocation_report"
+    | "staff_pending_reminder"
+    | "midday_management_report"
+    | "daily_closing_report"
+    | "weekly_management_report"
+    | "test_message";
+  recipientId?: string;
+  forceDryRun?: boolean;
+}) {
+  const { session, reportType, recipientId, forceDryRun } = params;
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only Team Lead can send manual WhatsApp messages or reports");
+  }
+
+  const waConfig = getWhatsAppServerConfig();
+  if (!waConfig) {
+    throw new Error("WhatsApp Cloud API credentials are not configured");
+  }
+
+  const metrics = await getDashboardDataForSession(session);
+  const integrations = await getIntegrationsAndSettings(session);
+  const orders = await listOrdersForSession(session);
+  const { staffMembers } = await listTeamProfiles(session);
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
+  let targets = integrations.recipients.filter((r) => r.is_active && r.opted_in);
+  if (recipientId) {
+    targets = targets.filter((r) => r.id === recipientId);
+  } else if (
+    reportType === "morning_management_report" ||
+    reportType === "midday_management_report" ||
+    reportType === "daily_closing_report" ||
+    reportType === "weekly_management_report"
+  ) {
+    targets = targets.filter((r) => r.receives_management_reports);
+  } else if (
+    reportType === "staff_allocation_report" ||
+    reportType === "staff_pending_reminder"
+  ) {
+    targets = targets.filter((r) => r.receives_staff_reminders);
+  }
+
+  const dryRun = forceDryRun ?? integrations.settings.whatsapp_config.dry_run;
+  const results: NotificationQueueItem[] = [];
+
+  for (const rec of targets) {
+    let text = "";
+    if (reportType === "test_message") {
+      text = `KC ORDER DESK — TEST DISPATCH\nRecipient: ${rec.display_name} (${rec.role_label})\nTimestamp (IST): ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}\nStatus: Verified.`;
+    } else if (reportType === "morning_management_report") {
+      text = buildMorningManagementReportText(metrics);
+    } else if (reportType === "midday_management_report") {
+      text = buildDailyClosingReportText(metrics, {
+        slotTitle: "KC ORDER DESK — MIDDAY PERFORMANCE REPORT",
+      });
+    } else if (reportType === "daily_closing_report") {
+      text = buildDailyClosingReportText(metrics);
+    } else if (reportType === "weekly_management_report") {
+      text = buildDailyClosingReportText(metrics, {
+        slotTitle: "KC ORDER DESK — WEEKLY MANAGEMENT REPORT",
+      });
+    } else {
+      const staff = staffMembers.find((s) => s.id === rec.profile_id);
+      if (staff) {
+        text = buildStaffReportText({
+          staff,
+          orders,
+          mode: reportType === "staff_allocation_report" ? "allocation" : "reminder",
+          dashboardUrl: appUrl,
+        });
+      } else {
+        text = buildDailyClosingReportText(metrics);
+      }
+    }
+
+    const sendRes = await dispatchWhatsAppMessage(waConfig, {
+      toE164: rec.phone_e164,
+      renderedText: text,
+      forceDryRun: dryRun,
+    });
+
+    const item: NotificationQueueItem = {
+      id: crypto.randomUUID(),
+      idempotency_key: `manual:${reportType}:${rec.id}:${Date.now()}`,
+      recipient_id: rec.id,
+      recipient_name: rec.display_name,
+      recipient_phone: rec.phone_e164,
+      template_id: null,
+      report_type: reportType,
+      payload: { manual: true, triggered_by: session.user.id },
+      rendered_text: text,
+      status: sendRes.ok ? (sendRes.dryRun ? "dry_run" : "sent") : "failed",
+      attempts: 1,
+      max_attempts: 4,
+      next_retry_at: new Date().toISOString(),
+      scheduled_for: new Date().toISOString(),
+      sent_at: sendRes.ok ? new Date().toISOString() : null,
+      meta_message_id: sendRes.metaMessageId,
+      last_error: sendRes.error || null,
+      created_at: new Date().toISOString(),
+    };
+
+    if (session.isDevFixture) {
+      const { readDevState, writeDevState, newUuid } = await getDevLib();
+      const state = readDevState();
+      state.queue.unshift(item);
+      state.auditLogs.unshift({
+        id: newUuid(),
+        actor_id: session.user.id,
+        actor_name: session.user.full_name,
+        action: "whatsapp_manual_dispatch",
+        entity_type: "notification_queue",
+        entity_id: item.id,
+        metadata: { report_type: reportType, recipient: rec.display_name, status: item.status },
+        created_at: item.created_at,
+      });
+      writeDevState(state);
+    } else {
+      const admin = createSupabaseAdminClient();
+      if (admin) {
+        await admin.from("notification_queue").insert({
+          idempotency_key: item.idempotency_key,
+          recipient_id: item.recipient_id,
+          report_type: item.report_type,
+          payload: item.payload,
+          rendered_text: item.rendered_text,
+          status: item.status,
+          attempts: item.attempts,
+          sent_at: item.sent_at,
+          meta_message_id: item.meta_message_id,
+          last_error: item.last_error,
+        });
+      }
+    }
+
+    results.push(item);
+  }
+
+  return results;
+}
+
+export async function runOperationalCronTick(isDev: boolean): Promise<{
+  istTime: string;
+  istDate: string;
+  workingDay: boolean;
+  allocatedCount: number;
+  escalationsTriggered: number;
+  schedulesDispatched: string[];
+}> {
+  const now = new Date();
+  const istTime = getIstTimeHHMM(now);
+  const istDate = getIstBusinessDate(now);
+
+  if (isDev) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const cal = state.settings.working_calendar;
+    const workingDay = isWorkingDayIst(now, cal.working_days, cal.holidays);
+
+    let allocatedCount = 0;
+    if (workingDay && state.settings.allocation_config.auto_allocate_enabled) {
+      const alloc = await runAutoAllocation(null, true);
+      allocatedCount = alloc.assignedCount;
+    }
+
+    const refreshed = readDevState();
+    const escalations = evaluateEscalationRules({
+      orders: refreshed.orders,
+      staff: refreshed.staffMembers,
+      rules: refreshed.escalationRules,
+      recentHistory: refreshed.escalationHistory,
+      now,
+    });
+
+    for (const esc of escalations) {
+      if (
+        refreshed.escalationHistory.some(
+          (h) => h.idempotency_key === esc.idempotency_key
+        )
+      ) {
+        continue;
+      }
+      refreshed.escalationHistory.unshift({
+        id: newUuid(),
+        idempotency_key: esc.idempotency_key,
+        rule_id: esc.rule_id,
+        rule_label: esc.rule_label,
+        order_id: esc.order_id,
+        order_number: esc.order_number,
+        staff_id: esc.staff_id,
+        staff_name:
+          refreshed.profiles.find((p) => p.id === esc.staff_id)?.full_name || null,
+        notified_roles: esc.notified_roles,
+        summary: esc.summary,
+        triggered_at: now.toISOString(),
+        resolved_at: null,
+      });
+    }
+
+    const schedulesDispatched: string[] = [];
+    if (workingDay) {
+      for (const sched of refreshed.schedules) {
+        if (!sched.is_enabled) continue;
+        const schedHHMM = sched.ist_time.slice(0, 5);
+        if (istTime >= schedHHMM && sched.last_run_business_date !== istDate) {
+          sched.last_run_at = now.toISOString();
+          sched.last_run_business_date = istDate;
+          sched.last_run_status = "dispatched";
+          schedulesDispatched.push(sched.schedule_key);
+        }
+      }
+    }
+
+    writeDevState(refreshed);
+    return {
+      istTime,
+      istDate,
+      workingDay,
+      allocatedCount,
+      escalationsTriggered: escalations.length,
+      schedulesDispatched,
+    };
+  }
+
+  return {
+    istTime,
+    istDate,
+    workingDay: true,
+    allocatedCount: 0,
+    escalationsTriggered: 0,
+    schedulesDispatched: [],
+  };
+}
