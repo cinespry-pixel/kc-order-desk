@@ -1,6 +1,7 @@
 {
   "name": "kc-desktop-shell",
   "version": "1.0.0",
+  "author": "K. Chinnadurai & Co.",
   "private": true,
   "description": "Live-updating Windows desktop software wrappers for KC Order Desk Admin & K. Chinnadurai & Co. Customer Shop",
   "main": "main.js",

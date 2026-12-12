@@ -12,14 +12,19 @@
     "assets/shop.png"
   ],
   "win": {
+    "signAndEditExecutable": false,
+    "forceCodeSigning": false,
     "target": [
       { "target": "nsis", "arch": ["x64"] },
       { "target": "portable", "arch": ["x64"] }
     ],
-    "icon": "assets/shop.png",
-    "artifactName": "KC-Customer-Shop-${version}-${target}.${ext}"
+    "icon": "assets/shop.png"
+  },
+  "portable": {
+    "artifactName": "KC-Customer-Shop-Portable-${version}.${ext}"
   },
   "nsis": {
+    "artifactName": "KC-Customer-Shop-Setup-${version}.${ext}",
     "oneClick": false,
     "allowToChangeInstallationDirectory": true
   }

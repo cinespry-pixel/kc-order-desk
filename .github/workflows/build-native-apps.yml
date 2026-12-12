@@ -7,6 +7,12 @@ on:
         description: "Live Vercel / Production Cloud URL"
         required: true
         default: "https://kc-order-desk.vercel.app"
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/**"
+      - ".github/workflows/build-native-apps.yml"
 
 jobs:
   build-windows-desktop:
@@ -22,12 +28,12 @@ jobs:
       - name: Build Admin Windows Software (.exe)
         working-directory: apps/desktop
         env:
-          KC_CLOUD_URL: ${{ github.event.inputs.cloud_url }}
+          KC_CLOUD_URL: ${{ github.event.inputs.cloud_url || 'https://kc-order-desk.vercel.app' }}
         run: npm run build:admin
       - name: Build Customer Shop Software (.exe)
         working-directory: apps/desktop
         env:
-          KC_CLOUD_URL: ${{ github.event.inputs.cloud_url }}
+          KC_CLOUD_URL: ${{ github.event.inputs.cloud_url || 'https://kc-order-desk.vercel.app' }}
         run: npm run build:customer
       - uses: actions/upload-artifact@v4
         with:
@@ -52,7 +58,8 @@ jobs:
         run: |
           npm install
           node scripts/select-flavor.js customer
-          npx cap add android
+          CI=true npx cap add android
+          chmod +x android/gradlew
           ./android/gradlew -p android assembleDebug
           mkdir -p out-apks
           cp android/app/build/outputs/apk/debug/app-debug.apk out-apks/KC-Customer-Shop.apk
@@ -61,7 +68,8 @@ jobs:
         run: |
           rm -rf android
           node scripts/select-flavor.js admin
-          npx cap add android
+          CI=true npx cap add android
+          chmod +x android/gradlew
           ./android/gradlew -p android assembleDebug
           cp android/app/build/outputs/apk/debug/app-debug.apk out-apks/KC-Order-Desk-Admin.apk
       - uses: actions/upload-artifact@v4

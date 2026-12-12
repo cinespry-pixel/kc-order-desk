@@ -12,14 +12,19 @@
     "assets/admin.png"
   ],
   "win": {
+    "signAndEditExecutable": false,
+    "forceCodeSigning": false,
     "target": [
       { "target": "nsis", "arch": ["x64"] },
       { "target": "portable", "arch": ["x64"] }
     ],
-    "icon": "assets/admin.png",
-    "artifactName": "KC-Order-Desk-Admin-${version}-${target}.${ext}"
+    "icon": "assets/admin.png"
+  },
+  "portable": {
+    "artifactName": "KC-Order-Desk-Admin-Portable-${version}.${ext}"
   },
   "nsis": {
+    "artifactName": "KC-Order-Desk-Admin-Setup-${version}.${ext}",
     "oneClick": false,
     "allowToChangeInstallationDirectory": true
   }
