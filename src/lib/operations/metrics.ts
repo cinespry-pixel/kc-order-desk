@@ -39,6 +39,43 @@ export function computeDashboardMetrics(params: {
   });
 
   const activeOrders = filteredOrders.filter((o) => !o.is_cancelled);
+  const currency = activeOrders[0]?.currency || params.orders[0]?.currency || "INR";
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const totalOrderValue = round2(
+    activeOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0)
+  );
+  const averageOrderValue =
+    activeOrders.length > 0 ? round2(totalOrderValue / activeOrders.length) : 0;
+  const todaysOrderValue = round2(
+    params.orders
+      .filter((o) => !o.is_cancelled && o.business_date === todayIst)
+      .reduce((sum, o) => sum + Number(o.total_amount || 0), 0)
+  );
+  const paidOrderValue = round2(
+    activeOrders
+      .filter((o) => o.shopify_payment_status === "paid")
+      .reduce((sum, o) => sum + Number(o.total_amount || 0), 0)
+  );
+  const pendingOrderValue = round2(
+    activeOrders
+      .filter(
+        (o) =>
+          o.shopify_payment_status === "pending" ||
+          o.shopify_payment_status === "partially_paid" ||
+          o.shopify_payment_status === "authorized"
+      )
+      .reduce((sum, o) => sum + Number(o.total_amount || 0), 0)
+  );
+  const unfulfilledOrderValue = round2(
+    activeOrders
+      .filter(
+        (o) =>
+          o.shopify_fulfillment_status === "unfulfilled" ||
+          o.shopify_fulfillment_status === "partial"
+      )
+      .reduce((sum, o) => sum + Number(o.total_amount || 0), 0)
+  );
 
   const todaysNewOrders = params.orders.filter(
     (o) => !o.is_cancelled && o.business_date === todayIst
@@ -254,8 +291,15 @@ export function computeDashboardMetrics(params: {
 
   return {
     business_date_ist: todayIst,
+    currency,
     total_orders: activeOrders.length,
+    total_order_value: totalOrderValue,
+    average_order_value: averageOrderValue,
     todays_new_orders: todaysNewOrders,
+    todays_order_value: todaysOrderValue,
+    paid_order_value: paidOrderValue,
+    pending_order_value: pendingOrderValue,
+    unfulfilled_order_value: unfulfilledOrderValue,
     previous_pending_orders: previousPendingOrders,
     unfulfilled_orders: unfulfilledOrders,
     partially_fulfilled_orders: partiallyFulfilledOrders,

@@ -129,16 +129,77 @@ export function DashboardView({
     }
   }
 
+  const formatMoney = (amount: number) => {
+    try {
+      return new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: metrics.currency || "INR",
+        maximumFractionDigits: 0,
+      }).format(Math.round(amount || 0));
+    } catch {
+      return `₹${Math.round(amount || 0).toLocaleString("en-IN")}`;
+    }
+  };
+
   const heroMetrics = [
-    { label: "Total Orders", num: metrics.total_orders, href: "/orders", tone: "default" },
-    { label: "Today's New", num: metrics.todays_new_orders, href: "/orders", tone: "accent" },
-    { label: "Unfulfilled", num: metrics.unfulfilled_orders, href: "/orders/unfulfilled", tone: "amber" },
+    {
+      label: "Total Orders",
+      num: metrics.total_orders,
+      href: "/orders",
+      tone: "default",
+      sub: `${formatMoney(metrics.total_order_value)} gross value`,
+    },
+    {
+      label: "Today's New",
+      num: metrics.todays_new_orders,
+      href: "/orders",
+      tone: "accent",
+      sub: `${formatMoney(metrics.todays_order_value)} today's value`,
+    },
+    {
+      label: "Unfulfilled",
+      num: metrics.unfulfilled_orders,
+      href: "/orders/unfulfilled",
+      tone: "amber",
+      sub: `${formatMoney(metrics.unfulfilled_order_value)} open value`,
+    },
     {
       label: "Fulfilled Today",
       num: metrics.fulfilled_today,
       href: "/orders",
       tone: "emerald",
       sub: `${metrics.completed_today_internal} internal completions`,
+    },
+  ];
+
+  const valueMetrics = [
+    {
+      label: "Total Order Value",
+      value: metrics.total_order_value,
+      sub: `Across ${metrics.total_orders} active orders`,
+      href: "/orders",
+      tone: "default",
+    },
+    {
+      label: "Average Order Value",
+      value: metrics.average_order_value,
+      sub: "Mean order value (AOV)",
+      href: "/reports",
+      tone: "accent",
+    },
+    {
+      label: "Paid Order Value",
+      value: metrics.paid_order_value,
+      sub: "Settled & confirmed revenue",
+      href: "/orders",
+      tone: "emerald",
+    },
+    {
+      label: "Payment Pending Value",
+      value: metrics.pending_order_value,
+      sub: `${formatMoney(metrics.unfulfilled_order_value)} awaiting fulfillment`,
+      href: "/orders/payment-pending",
+      tone: metrics.pending_order_value > 0 ? "amber" : "default",
     },
   ];
 
@@ -259,6 +320,28 @@ export function DashboardView({
             </div>
           ))}
         </div>
+
+        {/* Order Value & Average Value Overview */}
+        <SurfaceCard padding="none">
+          <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4 divide-rule">
+            {valueMetrics.map((vm) => (
+              <Link
+                key={vm.label}
+                href={vm.href}
+                className="group flex flex-col justify-between px-4 py-3.5 transition-colors hover:bg-panel/60"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-muted">{vm.label}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-subtle opacity-0 transition-opacity group-hover:opacity-100" />
+                </div>
+                <div className={`mt-1.5 text-[21px] font-semibold tracking-[-0.015em] tabular-nums ${toneClass(vm.tone)}`}>
+                  {loading ? "—" : formatMoney(vm.value)}
+                </div>
+                <div className="mt-1 truncate text-[11px] text-muted">{vm.sub}</div>
+              </Link>
+            ))}
+          </div>
+        </SurfaceCard>
 
         {/* Secondary Operational Strip + Daily Pace */}
         <SurfaceCard padding="none">

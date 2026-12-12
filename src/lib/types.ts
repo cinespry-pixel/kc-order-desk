@@ -371,8 +371,15 @@ export interface StaffPerformanceRow {
 
 export interface DashboardMetrics {
   business_date_ist: string;
+  currency: string;
   total_orders: number;
+  total_order_value: number;
+  average_order_value: number;
   todays_new_orders: number;
+  todays_order_value: number;
+  paid_order_value: number;
+  pending_order_value: number;
+  unfulfilled_order_value: number;
   previous_pending_orders: number;
   unfulfilled_orders: number;
   partially_fulfilled_orders: number;

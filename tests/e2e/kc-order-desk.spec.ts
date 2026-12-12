@@ -49,6 +49,8 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
 
     await expect(page).toHaveURL("/");
     await expect(page.getByText("Fulfillment & Dispatch Overview")).toBeVisible();
+    await expect(page.getByText("Total Order Value")).toBeVisible();
+    await expect(page.getByText("Average Order Value")).toBeVisible();
 
     // Visit every single one of the 16 pages
     for (const route of ALL_PAGES) {
@@ -114,6 +116,8 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL("/");
     await expect(page.getByText("Fulfillment & Dispatch Overview")).toBeVisible();
+    await expect(page.getByText("Total Order Value")).toBeVisible();
+    await expect(page.getByText("Average Order Value")).toBeVisible();
 
     // Command palette shortcut
     await page.keyboard.press("Control+k");
@@ -246,6 +250,8 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await expect(page.getByText("No matching orders")).toBeVisible();
     await page.getByRole("button", { name: "All Time", exact: true }).click();
     await expect(page.getByText("Arjun Ramesh").first()).toBeVisible();
+    await expect(page.getByText("Avg value")).toBeVisible();
+    await expect(page.getByText("₹1,490").first()).toBeVisible();
 
     // Verify MD read-only enforcement & ReadOnlyBanner
     await page.goto("/profile");

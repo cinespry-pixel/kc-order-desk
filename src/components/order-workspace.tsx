@@ -254,6 +254,7 @@ export function OrderWorkspace({
     let processingCount = 0;
     let readyCount = 0;
     let totalValue = 0;
+    let activeCount = 0;
     for (const o of filtered) {
       if (
         !o.is_cancelled &&
@@ -267,14 +268,19 @@ export function OrderWorkspace({
       if (o.internal_status === "ready_to_dispatch") {
         readyCount++;
       }
-      if (!o.is_cancelled) totalValue += o.total_amount;
+      if (!o.is_cancelled) {
+        totalValue += o.total_amount;
+        activeCount++;
+      }
     }
+    const avgValue = activeCount > 0 ? Math.round(totalValue / activeCount) : 0;
     return {
       total: filtered.length,
       unfulfilledCount,
       processingCount,
       readyCount,
       totalValue,
+      avgValue,
     };
   }, [filtered]);
 
@@ -477,7 +483,7 @@ export function OrderWorkspace({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-rule sm:grid-cols-5">
+        <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-rule sm:grid-cols-3 lg:grid-cols-6">
           <div className="px-4 py-3">
             <div className="text-[12px] text-muted">Orders shown</div>
             <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-ink">
@@ -502,10 +508,16 @@ export function OrderWorkspace({
               {summary.readyCount}
             </div>
           </div>
-          <div className="px-4 py-3 col-span-2 sm:col-span-1">
+          <div className="px-4 py-3">
             <div className="text-[12px] text-muted">Gross value</div>
             <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-ink">
-              ₹{summary.totalValue.toLocaleString("en-IN")}
+              ₹{Math.round(summary.totalValue).toLocaleString("en-IN")}
+            </div>
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[12px] text-muted">Avg value</div>
+            <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-accent">
+              ₹{summary.avgValue.toLocaleString("en-IN")}
             </div>
           </div>
         </div>
