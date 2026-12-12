@@ -1,9 +1,6 @@
 -- =============================================================================
--- KC ORDER DESK — 0005 Team & Creative Hub, Tasks, Content Ideas, Chat & Attendance
+-- KC ORDER DESK — 0006 Team & Creative Hub, Tasks, Content Ideas, Chat & Attendance
 -- =============================================================================
-
-ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'ecommerce_manager';
-ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'creative_staff';
 
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS job_title text NOT NULL DEFAULT 'Operations';
