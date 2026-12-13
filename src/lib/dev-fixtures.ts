@@ -83,6 +83,7 @@ export interface DevFixtureState {
   };
   customerAppConfig?: CustomerAppConfig;
   shopifyCatalogCache?: StorefrontProduct[];
+  aiTraining?: Record<string, unknown>;
   marketing?: {
     contacts: Array<Record<string, unknown>>;
     segments: Array<Record<string, unknown>>;

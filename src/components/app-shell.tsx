@@ -104,7 +104,7 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   iconTileClass: string;
-  category: "order_desk" | "marketing_tools" | "team_hub";
+  category: "order_desk" | "ai_intelligence" | "marketing_tools" | "team_hub";
   roles: UserRole[];
   countKey?: keyof ShellNavCounts;
   tone?: "accent" | "crimson" | "amber" | "neutral";
@@ -303,6 +303,24 @@ const NAV_ITEMS: NavItem[] = [
     roles: ALL_TEAM,
   },
 
+  // AI & Intelligence — Dedicated Separate Category
+  {
+    label: "AI API Keys & Training",
+    href: "/ai-studio",
+    icon: Sparkles,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "ai_intelligence",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "AI Marketing Copilot",
+    href: "/marketing/copilot",
+    icon: Bot,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "ai_intelligence",
+    roles: ALL_TEAM,
+  },
+
   // Marketing Tools — Omnichannel Marketing OS
   {
     label: "Marketing Overview",
@@ -393,14 +411,6 @@ const NAV_ITEMS: NavItem[] = [
     roles: ALL_OPS,
   },
   {
-    label: "AI Marketing Copilot",
-    href: "/marketing/copilot",
-    icon: Bot,
-    iconTileClass: "bg-accent-soft text-accent",
-    category: "marketing_tools",
-    roles: ALL_TEAM,
-  },
-  {
     label: "Marketing Reports",
     href: "/marketing/reports",
     icon: TrendingUp,
@@ -452,6 +462,7 @@ export function AppShell({
   const { pushToast } = useToast();
   const [collapsed, setCollapsed] = useState(false);
   const [orderDeskOpen, setOrderDeskOpen] = useState(true);
+  const [aiNavOpen, setAiNavOpen] = useState(true);
   const [marketingOpen, setMarketingOpen] = useState(true);
   const [teamHubOpen, setTeamHubOpen] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
@@ -505,6 +516,11 @@ export function AppShell({
 
   const orderDeskItems = useMemo(
     () => visibleNav.filter((i) => i.category === "order_desk"),
+    [visibleNav]
+  );
+
+  const aiNavItems = useMemo(
+    () => visibleNav.filter((i) => i.category === "ai_intelligence"),
     [visibleNav]
   );
 
@@ -886,6 +902,12 @@ export function AppShell({
               () => setOrderDeskOpen((v) => !v)
             )}
             {renderCategory(
+              "AI & Intelligence",
+              aiNavItems,
+              aiNavOpen,
+              () => setAiNavOpen((v) => !v)
+            )}
+            {renderCategory(
               "Marketing Tools",
               marketingItems,
               marketingOpen,
@@ -1191,6 +1213,41 @@ export function AppShell({
                     <div className="mb-2 text-[11px] font-semibold text-muted">Order Desk</div>
                     <div className="grid grid-cols-2 gap-2">
                       {orderDeskItems.map((item) => {
+                        const Icon = item.icon;
+                        const active = pathname === item.href;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setMobileSheetOpen(false)}
+                            className={`flex items-center gap-2 rounded-[10px] border px-3 py-2.5 text-[12px] font-medium ${
+                              active
+                                ? "border-accent/30 bg-accent-soft text-accent"
+                                : "border-rule bg-canvas text-ink"
+                            }`}
+                          >
+                            <span
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] ${
+                                active ? "bg-surface shadow-sm" : item.iconTileClass
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {aiNavItems.length > 0 && (
+                  <div>
+                    <div className="mb-2 text-[11px] font-semibold text-muted">
+                      AI &amp; Intelligence
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {aiNavItems.map((item) => {
                         const Icon = item.icon;
                         const active = pathname === item.href;
                         return (

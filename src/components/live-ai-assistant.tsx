@@ -171,13 +171,13 @@ export function LiveAiAssistant({
                 <div className="flex items-center gap-1 shrink-0">
                   {canConfigureKeys && (
                     <Link
-                      href="/marketing/settings"
+                      href="/ai-studio"
                       onClick={() => onOpenChange(false)}
-                      title="Configure free Gemini or Groq API Key"
+                      title="Paste API Key & Train KC AI"
                       className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-rule bg-panel px-2 text-[11.5px] font-medium text-ink hover:bg-panel-hover"
                     >
                       <Settings className="h-3.5 w-3.5 text-muted" />
-                      <span>Free AI Key</span>
+                      <span>API Key &amp; Train</span>
                     </Link>
                   )}
                   {turns.length > 0 && (

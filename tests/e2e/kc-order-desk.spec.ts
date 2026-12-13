@@ -395,6 +395,21 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Dry Run Flow" }).click();
     await expect(page.getByText("Dry Run").first()).toBeVisible();
 
+    // AI & Intelligence Studio: Verify pre-trained KC modules, paste AI key UI & custom training rule
+    await page.goto("/ai-studio");
+    await expect(page.getByText("AI API Keys & Training Studio")).toBeVisible();
+    await expect(page.getByText("KC Brand, Products & Team Hierarchy")).toBeVisible();
+    await page
+      .getByPlaceholder(/Rule Title/i)
+      .fill("Kanchipuram Silk Weaving Time");
+    await page
+      .getByPlaceholder(/Enter exact business rule/i)
+      .fill("Custom bridal silk weaving takes 14 days.");
+    await page.getByRole("button", { name: "Train AI Rule" }).click();
+    await expect(page.getByText("Kanchipuram Silk Weaving Time")).toBeVisible();
+    await page.getByRole("button", { name: "Test AI Now" }).click();
+    await expect(page.getByText(/KC Workspace Executive & Full Project Report/i).last()).toBeVisible();
+
     // Copilot: query & receive real grounded response
     await page.goto("/marketing/copilot");
     await page

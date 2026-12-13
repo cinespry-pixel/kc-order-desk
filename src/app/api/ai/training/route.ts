@@ -1,0 +1,130 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { jsonError, requireApiSession } from "@/lib/api-helpers";
+import {
+  buildDefaultKcTrainingProfile,
+  getAiTrainingProfile,
+  saveAiTrainingProfile,
+} from "@/lib/ai/training";
+import {
+  listMarketingProviders,
+  saveOrTestMarketingProvider,
+} from "@/lib/marketing/store";
+
+const moduleSchema = z.object({
+  id: z.string(),
+  title: z.string().trim().min(2).max(120),
+  category: z.enum(["brand", "operations", "marketing", "team", "reporting", "custom"]),
+  content: z.string().trim().min(4).max(4000),
+  enabled: z.boolean(),
+  is_builtin: z.boolean().default(false),
+  updated_at: z.string().optional(),
+});
+
+const trainingSaveSchema = z.object({
+  action: z.enum(["save_training", "reset_defaults", "save_ai_key"]),
+  preferred_provider: z
+    .enum(["auto", "google_gemini", "groq_ai", "openai_ai", "builtin"])
+    .optional(),
+  brand_persona: z.string().trim().min(5).max(2000).optional(),
+  response_language_mode: z
+    .enum(["auto_match", "english", "tamil", "tanglish"])
+    .optional(),
+  report_focus: z
+    .enum(["executive_full", "fulfillment_bottlenecks", "marketing_roi"])
+    .optional(),
+  modules: z.array(moduleSchema).max(40).optional(),
+  provider_key: z.enum(["google_gemini", "groq_ai", "openai_ai"]).optional(),
+  api_key: z.string().trim().optional(),
+  model: z.string().trim().optional(),
+  verify_live: z.boolean().optional(),
+});
+
+export async function GET() {
+  const auth = await requireApiSession();
+  if (!auth.ok) return auth.response;
+
+  try {
+    const [profile, providers] = await Promise.all([
+      getAiTrainingProfile(auth.session),
+      listMarketingProviders(auth.session),
+    ]);
+    const aiProviders = providers.filter((p) => p.category === "ai");
+    return NextResponse.json({ profile, aiProviders });
+  } catch (err) {
+    return jsonError(err instanceof Error ? err.message : "Failed to load AI Studio", 500);
+  }
+}
+
+export async function POST(request: Request) {
+  const auth = await requireApiSession(["team_lead", "ecommerce_manager"]);
+  if (!auth.ok) return auth.response;
+
+  const body = await request.json().catch(() => null);
+  const parsed = trainingSaveSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(parsed.error.issues[0]?.message || "Invalid AI Studio payload", 400);
+  }
+
+  try {
+    const data = parsed.data;
+    if (data.action === "reset_defaults") {
+      const defaults = buildDefaultKcTrainingProfile();
+      const saved = await saveAiTrainingProfile(auth.session, defaults);
+      return NextResponse.json({ profile: saved, message: "Reset to KC pre-trained knowledge." });
+    }
+
+    if (data.action === "save_ai_key") {
+      if (!data.provider_key || !data.api_key) {
+        return jsonError("Select an AI provider and paste your API key.", 400);
+      }
+      const configPayload: Record<string, string | boolean | number> = {
+        connection_mode: "api",
+      };
+      if (data.model) configPayload.model = data.model;
+
+      const saveRes = await saveOrTestMarketingProvider(auth.session, {
+        provider_key: data.provider_key,
+        action: data.verify_live ? "test" : "save",
+        config: configPayload,
+        secrets: { api_key: data.api_key },
+      });
+
+      const currentProfile = await getAiTrainingProfile(auth.session);
+      if (saveRes.ok && currentProfile.preferred_provider === "builtin") {
+        await saveAiTrainingProfile(auth.session, {
+          ...currentProfile,
+          preferred_provider: data.provider_key,
+        });
+      }
+
+      return NextResponse.json({
+        ok: saveRes.ok,
+        message: saveRes.message,
+        aiProviders: saveRes.providers.filter((p) => p.category === "ai"),
+      });
+    }
+
+    const existing = await getAiTrainingProfile(auth.session);
+    const saved = await saveAiTrainingProfile(auth.session, {
+      preferred_provider: data.preferred_provider ?? existing.preferred_provider,
+      brand_persona: data.brand_persona ?? existing.brand_persona,
+      response_language_mode:
+        data.response_language_mode ?? existing.response_language_mode,
+      report_focus: data.report_focus ?? existing.report_focus,
+      modules: data.modules
+        ? data.modules.map((m) => ({
+            ...m,
+            updated_at: m.updated_at || new Date().toISOString(),
+          }))
+        : existing.modules,
+      updated_at: new Date().toISOString(),
+    });
+    return NextResponse.json({
+      profile: saved,
+      message: "KC AI Training & Knowledge Base updated.",
+    });
+  } catch (err) {
+    return jsonError(err instanceof Error ? err.message : "Failed to save AI Studio", 400);
+  }
+}

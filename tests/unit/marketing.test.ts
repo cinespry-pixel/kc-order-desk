@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildDefaultKcTrainingProfile } from "@/lib/ai/training";
 import {
   MARKETING_PROVIDER_CATALOG,
   analyzeSmsText,
@@ -189,5 +190,15 @@ describe("Marketing OS Core Logic", () => {
     const groq = MARKETING_PROVIDER_CATALOG.find((p) => p.provider_key === "groq_ai");
     expect(gemini?.display_name).toContain("Free");
     expect(groq?.display_name).toContain("Free");
+  });
+
+  it("provides pre-trained KC Workspace operational, brand, team, and marketing knowledge modules", () => {
+    const profile = buildDefaultKcTrainingProfile();
+    expect(profile.modules.length).toBeGreaterThanOrEqual(5);
+    expect(profile.modules.every((m) => m.enabled && m.is_builtin)).toBe(true);
+    const fullText = profile.modules.map((m) => m.content).join(" ");
+    expect(fullText).toContain("Siva Keerthivasan");
+    expect(fullText).toContain("Sasi");
+    expect(fullText).toContain("Shopify");
   });
 });

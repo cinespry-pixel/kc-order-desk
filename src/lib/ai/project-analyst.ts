@@ -9,6 +9,7 @@ import {
   getStoredAiProviderSecrets,
   listMarketingProviders,
 } from "@/lib/marketing/store";
+import { getAiTrainingProfile } from "@/lib/ai/training";
 import type { SessionContext } from "@/lib/types";
 
 export interface LiveAiChatMessage {
@@ -237,14 +238,35 @@ export async function runLiveProjectAiChat(
     currentPath?: string;
   }
 ): Promise<LiveAiChatResult> {
-  const snap = await buildFullProjectSnapshot(session);
-  const keys = await getStoredAiProviderSecrets(session);
+  const [snap, keys, training] = await Promise.all([
+    buildFullProjectSnapshot(session),
+    getStoredAiProviderSecrets(session),
+    getAiTrainingProfile(session),
+  ]);
+
+  const trainedRules = training.modules
+    .filter((m) => m.enabled)
+    .map((m) => `- [${m.title}] ${m.content}`)
+    .join("\n");
+
+  const langHint =
+    training.response_language_mode === "tamil"
+      ? "Always respond in natural, polite Tamil script."
+      : training.response_language_mode === "tanglish"
+        ? "Respond cleanly in Tanglish (Tamil written in English letters + key INR/order stats)."
+        : training.response_language_mode === "english"
+          ? "Always respond concisely in English."
+          : "Reply in the user's language (English, Tamil, or Tanglish matching the prompt).";
 
   const systemPrompt = [
-    "You are KC Live AI Analyst for K. Chinnadurai & Co. (KC Workspace by Siva Keerthivasan).",
+    training.brand_persona,
     "Analyze ONLY the verified live project & full report telemetry provided below. Never invent numbers, percentages, orders, or API results not present in the snapshot.",
-    "Be concise, structured with clear bullet points, and answer in English (or Tamil/Tanglish if the user writes in Tamil/Tanglish).",
+    `Report focus priority: ${training.report_focus}.`,
+    langHint,
     params.currentPath ? `User is currently viewing route: ${params.currentPath}` : "",
+    "",
+    "KC TRAINED BUSINESS KNOWLEDGE & RULES:",
+    trainedRules,
     "",
     "LIVE WORKSPACE TELEMETRY JSON:",
     JSON.stringify({
@@ -259,129 +281,155 @@ export async function runLiveProjectAiChat(
     .join("\n");
 
   const recentHistory = (params.history || []).slice(-6);
+  const pref = training.preferred_provider;
+  const order: Array<"google_gemini" | "groq_ai" | "openai_ai"> =
+    pref === "groq_ai"
+      ? ["groq_ai", "google_gemini", "openai_ai"]
+      : pref === "openai_ai"
+        ? ["openai_ai", "google_gemini", "groq_ai"]
+        : ["google_gemini", "groq_ai", "openai_ai"];
 
-  // 1. Try Google Gemini (Best + Free Tier)
-  if (keys.geminiKey) {
-    try {
-      const contents = [
-        ...recentHistory.map((m) => ({
-          role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: m.content }],
-        })),
-        { role: "user", parts: [{ text: params.prompt }] },
-      ];
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(keys.geminiModel)}:generateContent?key=${encodeURIComponent(keys.geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents,
-            generationConfig: { temperature: 0.25, maxOutputTokens: 900 },
-          }),
-          signal: AbortSignal.timeout(12000),
+  if (pref !== "builtin") {
+    for (const provider of order) {
+      if (provider === "google_gemini" && keys.geminiKey) {
+        try {
+          const contents = [
+            ...recentHistory.map((m) => ({
+              role: m.role === "assistant" ? "model" : "user",
+              parts: [{ text: m.content }],
+            })),
+            { role: "user", parts: [{ text: params.prompt }] },
+          ];
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(keys.geminiModel)}:generateContent?key=${encodeURIComponent(keys.geminiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents,
+                generationConfig: { temperature: 0.25, maxOutputTokens: 900 },
+              }),
+              signal: AbortSignal.timeout(12000),
+            }
+          );
+          const json = (await res.json().catch(() => ({}))) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (res.ok && text) {
+            return {
+              reply: text,
+              engine: `Google Gemini (${keys.geminiModel} · KC Trained)`,
+              isFreeEngine: true,
+              snapshotSummary: snap.summary,
+            };
+          }
+        } catch {
+          // Fall through cleanly
         }
-      );
-      const json = (await res.json().catch(() => ({}))) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (res.ok && text) {
-        return {
-          reply: text,
-          engine: `Google Gemini (${keys.geminiModel} · Free Tier Live)`,
-          isFreeEngine: true,
-          snapshotSummary: snap.summary,
-        };
       }
-    } catch {
-      // Fall through cleanly to next free/configured engine
+
+      if (provider === "groq_ai" && keys.groqKey) {
+        try {
+          const messages = [
+            { role: "system", content: systemPrompt },
+            ...recentHistory.map((m) => ({ role: m.role, content: m.content })),
+            { role: "user", content: params.prompt },
+          ];
+          const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${keys.groqKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: keys.groqModel,
+              messages,
+              temperature: 0.25,
+              max_tokens: 900,
+            }),
+            signal: AbortSignal.timeout(12000),
+          });
+          const json = (await res.json().catch(() => ({}))) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const text = json.choices?.[0]?.message?.content?.trim();
+          if (res.ok && text) {
+            return {
+              reply: text,
+              engine: `Groq Cloud (${keys.groqModel} · KC Trained)`,
+              isFreeEngine: true,
+              snapshotSummary: snap.summary,
+            };
+          }
+        } catch {
+          // Fall through cleanly
+        }
+      }
+
+      if (provider === "openai_ai" && keys.openaiKey) {
+        try {
+          const messages = [
+            { role: "system", content: systemPrompt },
+            ...recentHistory.map((m) => ({ role: m.role, content: m.content })),
+            { role: "user", content: params.prompt },
+          ];
+          const res = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${keys.openaiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: keys.openaiModel,
+              messages,
+              temperature: 0.25,
+              max_tokens: 900,
+            }),
+            signal: AbortSignal.timeout(12000),
+          });
+          const json = (await res.json().catch(() => ({}))) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const text = json.choices?.[0]?.message?.content?.trim();
+          if (res.ok && text) {
+            return {
+              reply: text,
+              engine: `OpenAI (${keys.openaiModel} · KC Trained)`,
+              isFreeEngine: false,
+              snapshotSummary: snap.summary,
+            };
+          }
+        } catch {
+          // Fall through cleanly
+        }
+      }
     }
   }
 
-  // 2. Try Groq Cloud Free Tier (Llama 3.3 70B)
-  if (keys.groqKey) {
-    try {
-      const messages = [
-        { role: "system", content: systemPrompt },
-        ...recentHistory.map((m) => ({ role: m.role, content: m.content })),
-        { role: "user", content: params.prompt },
-      ];
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${keys.groqKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: keys.groqModel,
-          messages,
-          temperature: 0.25,
-          max_tokens: 900,
-        }),
-        signal: AbortSignal.timeout(12000),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const text = json.choices?.[0]?.message?.content?.trim();
-      if (res.ok && text) {
-        return {
-          reply: text,
-          engine: `Groq Cloud (${keys.groqModel} · Free Tier Live)`,
-          isFreeEngine: true,
-          snapshotSummary: snap.summary,
-        };
-      }
-    } catch {
-      // Fall through cleanly
-    }
+  // Fallback to Built-in KC Trained Real-Data Engine
+  const customRulesMatched = training.modules.filter(
+    (m) =>
+      m.enabled &&
+      !m.is_builtin &&
+      (params.prompt.toLowerCase().includes(m.title.toLowerCase()) ||
+        m.content
+          .toLowerCase()
+          .split(/\W+/)
+          .filter((w) => w.length > 4)
+          .some((w) => params.prompt.toLowerCase().includes(w)))
+  );
+  let reply = buildDeterministicProjectReply(params.prompt, snap);
+  if (customRulesMatched.length > 0) {
+    reply += `\n\nApplied Custom KC Training Rules:\n${customRulesMatched
+      .map((r) => `• ${r.title}: ${r.content}`)
+      .join("\n")}`;
   }
 
-  // 3. Try OpenAI if configured
-  if (keys.openaiKey) {
-    try {
-      const messages = [
-        { role: "system", content: systemPrompt },
-        ...recentHistory.map((m) => ({ role: m.role, content: m.content })),
-        { role: "user", content: params.prompt },
-      ];
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${keys.openaiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: keys.openaiModel,
-          messages,
-          temperature: 0.25,
-          max_tokens: 900,
-        }),
-        signal: AbortSignal.timeout(12000),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const text = json.choices?.[0]?.message?.content?.trim();
-      if (res.ok && text) {
-        return {
-          reply: text,
-          engine: `OpenAI (${keys.openaiModel} Live)`,
-          isFreeEngine: false,
-          snapshotSummary: snap.summary,
-        };
-      }
-    } catch {
-      // Fall through cleanly
-    }
-  }
-
-  // 4. Built-in Real-Data Deterministic Engine (Always Free, Zero Keys Needed)
   return {
-    reply: buildDeterministicProjectReply(params.prompt, snap),
-    engine: "KC Built-in Real-Data Engine (Free · Add Gemini Key for Free LLM Chat)",
+    reply,
+    engine: `KC Trained Built-in Engine (${training.modules.filter((m) => m.enabled).length} modules active)`,
     isFreeEngine: true,
     snapshotSummary: snap.summary,
   };
