@@ -305,17 +305,25 @@ const NAV_ITEMS: NavItem[] = [
 
   // AI & Intelligence — Dedicated Separate Category
   {
+    label: "KC Live AI Workspace",
+    href: "/ai",
+    icon: Bot,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "ai_intelligence",
+    roles: ALL_TEAM,
+  },
+  {
     label: "AI API Keys & Training",
     href: "/ai-studio",
     icon: Sparkles,
-    iconTileClass: "bg-accent-soft text-accent",
+    iconTileClass: "bg-steel-soft text-steel",
     category: "ai_intelligence",
     roles: ALL_TEAM,
   },
   {
     label: "AI Marketing Copilot",
     href: "/marketing/copilot",
-    icon: Bot,
+    icon: Radar,
     iconTileClass: "bg-emerald-soft text-emerald",
     category: "ai_intelligence",
     roles: ALL_TEAM,

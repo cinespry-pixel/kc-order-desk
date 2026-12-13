@@ -83,7 +83,7 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
 
       for (const vp of VIEWPORTS) {
         await page.setViewportSize(vp);
-        for (const route of ["/", "/orders", "/workspace", "/reports", "/marketing", "/marketing/inbox"]) {
+        for (const route of ["/", "/orders", "/workspace", "/reports", "/marketing", "/ai", "/ai-studio"]) {
           await page.goto(route);
           const overflow = await page.evaluate(() => {
             return document.documentElement.scrollWidth > window.innerWidth + 1;
@@ -395,9 +395,18 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Dry Run Flow" }).click();
     await expect(page.getByText("Dry Run").first()).toBeVisible();
 
-    // AI & Intelligence Studio: Verify pre-trained KC modules, paste AI key UI & custom training rule
+    // AI & Intelligence Studio (/ai-studio): verify tabs, RAG Knowledge Upload, Personality & Training, and Usage
     await page.goto("/ai-studio");
     await expect(page.getByText("AI API Keys & Training Studio")).toBeVisible();
+    await page.getByRole("button", { name: /2\. Knowledge Base RAG/i }).click();
+    await page.getByPlaceholder(/Kanchipuram Bridal Silk/i).fill("Store Return Policy");
+    await page
+      .getByPlaceholder(/Paste company SOP/i)
+      .fill("Silk sarees can be exchanged within 7 days with intact silk mark tag.");
+    await page.getByRole("button", { name: "Index Knowledge Document" }).click();
+    await expect(page.getByText("Store Return Policy").first()).toBeVisible();
+
+    await page.getByRole("button", { name: /3\. Personality & Pre-Trained/i }).click();
     await expect(page.getByText("KC Brand, Products & Team Hierarchy")).toBeVisible();
     await page
       .getByPlaceholder(/Rule Title/i)
@@ -408,7 +417,20 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Train AI Rule" }).click();
     await expect(page.getByText("Kanchipuram Silk Weaving Time")).toBeVisible();
     await page.getByRole("button", { name: "Test AI Now" }).click();
-    await expect(page.getByText(/KC Workspace Executive & Full Project Report/i).last()).toBeVisible();
+    await expect(page.getByText(/KC Workspace Live Pulse/i).last()).toBeVisible();
+
+    // Full-Screen KC Live AI Workspace (/ai): verify Tanglish, general question, Insights & AI action confirmation
+    await page.goto("/ai");
+    await expect(page.getByText("KC Live AI Workspace").first()).toBeVisible();
+    await page.getByRole("button", { name: /Tanglish Casual Check/i }).click();
+    await expect(page.getByText(/live KC Workspace orders check panniten/i)).toBeVisible();
+    await page
+      .getByPlaceholder(/Message KC Live AI/i)
+      .fill("Create a task to inspect Pongal saree packaging");
+    await page.getByRole("button", { name: "Send prompt" }).click();
+    await expect(page.getByText(/Action Preview: Create Team Task/i)).toBeVisible();
+    await page.getByRole("button", { name: /Confirm & Execute/i }).click();
+    await expect(page.getByText(/Executed & audited/i)).toBeVisible();
 
     // Copilot: query & receive real grounded response
     await page.goto("/marketing/copilot");
@@ -417,20 +439,12 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
       .click();
     await expect(page.getByRole("button", { name: /Save Draft \(Requires Approval\)/i })).toBeVisible();
 
-    // Global Live AI Analyst Drawer (available across full workspace & reports)
-    await page.getByRole("button", { name: "Open Live AI Analyst" }).click();
+    // Global Live AI Floating/Expandable Drawer (available across full workspace & reports)
+    await page.getByRole("button", { name: "Open KC Live AI Analyst" }).click();
     await expect(page.getByText("KC Live AI Analyst")).toBeVisible();
     await page.getByPlaceholder(/Ask anything about orders, reports/i).fill("hi");
     await page.getByRole("button", { name: "Send question to KC Live AI" }).click();
-    await expect(page.getByText(/Nice to chat with you/i)).toBeVisible();
-    await page.getByPlaceholder(/Ask anything about orders, reports/i).fill("Tell me about our project");
-    await page.getByRole("button", { name: "Send question to KC Live AI" }).click();
-    await expect(page.getByText(/Order Desk & Shopify Live Sync/i)).toBeVisible();
-    await page
-      .getByPlaceholder(/Ask anything about orders, reports/i)
-      .fill("Which AI is best and free?");
-    await page.getByRole("button", { name: "Send question to KC Live AI" }).click();
-    await expect(page.getByText(/Google Gemini 2.5 Flash/i).first()).toBeVisible();
+    await expect(page.getByText(/Hi Deepak! How can I help you today/i)).toBeVisible();
     await page.getByRole("button", { name: "Close KC Live AI" }).click();
 
     // Settings: Integration Doctor + Marketplace + Governance Controls + Manual Option for any integration

@@ -564,11 +564,33 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
     docs_note: "Validated cleanly live against https://api.elevenlabs.io/v1/user.",
   },
   {
+    provider_key: "groq_ai",
+    category: "ai",
+    display_name: "Groq Cloud AI (Primary Free Engine)",
+    description:
+      "Primary ultra-fast tool-calling & streaming LLM engine for KC Live AI (console.groq.com Free Tier).",
+    required_fields: [
+      {
+        key: "model",
+        label: "Groq Tool-Calling Model",
+        defaultValue: "llama-3.3-70b-versatile",
+        placeholder: "llama-3.3-70b-versatile",
+      },
+      {
+        key: "api_key",
+        label: "Groq API Key",
+        secret: true,
+        placeholder: "gsk_...",
+      },
+    ],
+    docs_note: "Primary KC Live AI provider. Validated live against api.groq.com/openai/v1/models.",
+  },
+  {
     provider_key: "google_gemini",
     category: "ai",
-    display_name: "Google Gemini AI (Recommended Free Tier)",
+    display_name: "Google Gemini AI (Optional Free Fallback)",
     description:
-      "Best overall & generous FREE tier (aistudio.google.com). Powers KC Live AI Project & Report Analyst, Copilot, Tamil/English copy, and intent detection.",
+      "Optional free-tier fallback LLM (aistudio.google.com) if Groq is unavailable or rate-limited.",
     required_fields: [
       {
         key: "model",
@@ -583,29 +605,7 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
         placeholder: "AIza...",
       },
     ],
-    docs_note: "Get a free API key at aistudio.google.com (no credit card required for free quota). Validated live against generativelanguage.googleapis.com.",
-  },
-  {
-    provider_key: "groq_ai",
-    category: "ai",
-    display_name: "Groq Cloud Free AI (Llama 3.3 70B)",
-    description:
-      "Ultra-fast FREE tier Llama 3.3 70B backup LLM for KC Live AI Chat & Report Analytics (console.groq.com).",
-    required_fields: [
-      {
-        key: "model",
-        label: "Groq Model",
-        defaultValue: "llama-3.3-70b-versatile",
-        placeholder: "llama-3.3-70b-versatile",
-      },
-      {
-        key: "api_key",
-        label: "Groq Free API Key",
-        secret: true,
-        placeholder: "gsk_...",
-      },
-    ],
-    docs_note: "Free tier key at console.groq.com. Validated live against api.groq.com/openai/v1/models.",
+    docs_note: "Get a free key at aistudio.google.com. Used only when configured as fallback.",
   },
   {
     provider_key: "openai_ai",

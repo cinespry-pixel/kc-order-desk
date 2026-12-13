@@ -84,6 +84,17 @@ export interface DevFixtureState {
   customerAppConfig?: CustomerAppConfig;
   shopifyCatalogCache?: StorefrontProduct[];
   aiTraining?: Record<string, unknown>;
+  aiOs?: {
+    knowledgeDocs: Array<Record<string, unknown>>;
+    knowledgeChunks: Array<Record<string, unknown>>;
+    conversations: Array<Record<string, unknown>>;
+    messages: Array<Record<string, unknown>>;
+    memories: Array<Record<string, unknown>>;
+    userPrefs: Record<string, Record<string, unknown>>;
+    insights: Array<Record<string, unknown>>;
+    usageLogs: Array<Record<string, unknown>>;
+    actionAudits: Array<Record<string, unknown>>;
+  };
   marketing?: {
     contacts: Array<Record<string, unknown>>;
     segments: Array<Record<string, unknown>>;

@@ -26,9 +26,33 @@ const trainingSaveSchema = z.object({
   preferred_provider: z
     .enum(["auto", "google_gemini", "groq_ai", "openai_ai", "builtin"])
     .optional(),
+  default_personality: z
+    .enum([
+      "auto_adaptive",
+      "friendly_companion",
+      "professional_executive",
+      "business_analyst",
+      "marketing_strategist",
+      "technical_expert",
+      "creative_partner",
+    ])
+    .optional(),
+  groq_fast_model: z.string().trim().max(120).optional(),
+  groq_tool_model: z.string().trim().max(120).optional(),
+  allow_gemini_fallback: z.boolean().optional(),
+  allow_paid_fallback: z.boolean().optional(),
+  daily_user_token_limit: z.number().int().min(1000).max(5_000_000).optional(),
+  feature_toggles: z
+    .object({
+      insights_enabled: z.boolean(),
+      actions_enabled: z.boolean(),
+      memory_enabled: z.boolean(),
+      knowledge_rag_enabled: z.boolean(),
+    })
+    .optional(),
   brand_persona: z.string().trim().min(5).max(2000).optional(),
   response_language_mode: z
-    .enum(["auto_match", "english", "tamil", "tanglish"])
+    .enum(["auto_match", "english", "tamil", "tanglish", "hindi", "hinglish"])
     .optional(),
   report_focus: z
     .enum(["executive_full", "fulfillment_bottlenecks", "marketing_roi"])
@@ -108,6 +132,13 @@ export async function POST(request: Request) {
     const existing = await getAiTrainingProfile(auth.session);
     const saved = await saveAiTrainingProfile(auth.session, {
       preferred_provider: data.preferred_provider ?? existing.preferred_provider,
+      default_personality: data.default_personality ?? existing.default_personality,
+      groq_fast_model: data.groq_fast_model ?? existing.groq_fast_model,
+      groq_tool_model: data.groq_tool_model ?? existing.groq_tool_model,
+      allow_gemini_fallback: data.allow_gemini_fallback ?? existing.allow_gemini_fallback,
+      allow_paid_fallback: data.allow_paid_fallback ?? existing.allow_paid_fallback,
+      daily_user_token_limit: data.daily_user_token_limit ?? existing.daily_user_token_limit,
+      feature_toggles: data.feature_toggles ?? existing.feature_toggles,
       brand_persona: data.brand_persona ?? existing.brand_persona,
       response_language_mode:
         data.response_language_mode ?? existing.response_language_mode,

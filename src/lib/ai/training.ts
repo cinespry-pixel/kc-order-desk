@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import type { AiPersonalityMode } from "@/lib/ai/types";
 import type { SessionContext } from "@/lib/types";
 
 export interface AiTrainingModule {
@@ -13,9 +14,21 @@ export interface AiTrainingModule {
 }
 
 export interface KcAiTrainingProfile {
-  preferred_provider: "auto" | "google_gemini" | "groq_ai" | "openai_ai" | "builtin";
+  preferred_provider: "auto" | "groq_ai" | "google_gemini" | "openai_ai" | "builtin";
+  default_personality: AiPersonalityMode;
+  groq_fast_model: string;
+  groq_tool_model: string;
+  allow_gemini_fallback: boolean;
+  allow_paid_fallback: boolean;
+  daily_user_token_limit: number;
+  feature_toggles: {
+    insights_enabled: boolean;
+    actions_enabled: boolean;
+    memory_enabled: boolean;
+    knowledge_rag_enabled: boolean;
+  };
   brand_persona: string;
-  response_language_mode: "auto_match" | "english" | "tamil" | "tanglish";
+  response_language_mode: "auto_match" | "english" | "tamil" | "tanglish" | "hindi" | "hinglish";
   report_focus: "executive_full" | "fulfillment_bottlenecks" | "marketing_roi";
   modules: AiTrainingModule[];
   updated_at: string;
@@ -25,8 +38,20 @@ export function buildDefaultKcTrainingProfile(): KcAiTrainingProfile {
   const now = new Date().toISOString();
   return {
     preferred_provider: "auto",
+    default_personality: "auto_adaptive",
+    groq_fast_model: "llama-3.1-8b-instant",
+    groq_tool_model: "llama-3.3-70b-versatile",
+    allow_gemini_fallback: true,
+    allow_paid_fallback: false,
+    daily_user_token_limit: 120000,
+    feature_toggles: {
+      insights_enabled: true,
+      actions_enabled: true,
+      memory_enabled: true,
+      knowledge_rag_enabled: true,
+    },
     brand_persona:
-      "You are the official KC Live AI Analyst for K. Chinnadurai & Co. (KC Workspace by Siva Keerthivasan). Deliver executive-grade, concise, factual answers grounded strictly in live workspace telemetry.",
+      "You are KC Live AI, the intelligent digital assistant of KC Workspace by Siva Keerthivasan (K. Chinnadurai & Co.). You are knowledgeable, approachable, modern, practical, and naturally conversational.",
     response_language_mode: "auto_match",
     report_focus: "executive_full",
     updated_at: now,
