@@ -201,7 +201,16 @@ export function OrderWorkspace({
             if (effectiveEnd && orderDay > effectiveEnd) return false;
           }
         }
-        if (statusFilter !== "all" && o.internal_status !== statusFilter) return false;
+        if (statusFilter === "active_only" && o.is_cancelled) return false;
+        if (statusFilter === "cancelled_only" && !o.is_cancelled) return false;
+        if (
+          statusFilter !== "all" &&
+          statusFilter !== "active_only" &&
+          statusFilter !== "cancelled_only" &&
+          o.internal_status !== statusFilter
+        ) {
+          return false;
+        }
         if (priorityFilter !== "all" && o.priority !== priorityFilter) return false;
         if (paymentChip === "paid" && o.shopify_payment_status !== "paid") return false;
         if (
@@ -255,6 +264,7 @@ export function OrderWorkspace({
     let readyCount = 0;
     let totalValue = 0;
     let activeCount = 0;
+    let cancelledCount = 0;
     for (const o of filtered) {
       if (
         !o.is_cancelled &&
@@ -271,11 +281,15 @@ export function OrderWorkspace({
       if (!o.is_cancelled) {
         totalValue += o.total_amount;
         activeCount++;
+      } else {
+        cancelledCount++;
       }
     }
     const avgValue = activeCount > 0 ? Math.round(totalValue / activeCount) : 0;
     return {
       total: filtered.length,
+      activeCount,
+      cancelledCount,
       unfulfilledCount,
       processingCount,
       readyCount,
@@ -486,8 +500,13 @@ export function OrderWorkspace({
         <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-rule sm:grid-cols-3 lg:grid-cols-6">
           <div className="px-4 py-3">
             <div className="text-[12px] text-muted">Orders shown</div>
-            <div className="mt-0.5 text-[18px] font-semibold tabular-nums text-ink">
-              {summary.total}
+            <div className="mt-0.5 flex items-baseline gap-1.5 text-[18px] font-semibold tabular-nums text-ink">
+              <span>{summary.total}</span>
+              {summary.cancelledCount > 0 && (
+                <span className="text-[11px] font-normal text-muted">
+                  ({summary.activeCount} active · {summary.cancelledCount} cancelled)
+                </span>
+              )}
             </div>
           </div>
           <div className="px-4 py-3">
@@ -589,6 +608,8 @@ export function OrderWorkspace({
               className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
             >
               <option value="all">All Stages</option>
+              <option value="active_only">Active Only (Exclude Cancelled)</option>
+              <option value="cancelled_only">Cancelled Only</option>
               {KANBAN_LANES.map((l) => (
                 <option key={l.status} value={l.status}>
                   {l.title}

@@ -373,6 +373,8 @@ export interface DashboardMetrics {
   business_date_ist: string;
   currency: string;
   total_orders: number;
+  active_orders: number;
+  cancelled_orders: number;
   total_order_value: number;
   average_order_value: number;
   todays_new_orders: number;

@@ -147,7 +147,10 @@ export function DashboardView({
       num: metrics.total_orders,
       href: "/orders",
       tone: "default",
-      sub: `${formatMoney(metrics.total_order_value)} gross value`,
+      sub:
+        metrics.cancelled_orders > 0
+          ? `${metrics.active_orders} active · ${metrics.cancelled_orders} cancelled`
+          : `${formatMoney(metrics.total_order_value)} gross value`,
     },
     {
       label: "Today's New",
@@ -176,7 +179,10 @@ export function DashboardView({
     {
       label: "Total Order Value",
       value: metrics.total_order_value,
-      sub: `Across ${metrics.total_orders} active orders`,
+      sub:
+        metrics.cancelled_orders > 0
+          ? `${metrics.active_orders} active (${metrics.cancelled_orders} cancelled excluded)`
+          : `Across ${metrics.active_orders} active orders`,
       href: "/orders",
       tone: "default",
     },

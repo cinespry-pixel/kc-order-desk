@@ -151,20 +151,32 @@ export async function listOrdersForSession(
   } else {
     const supabase = await createSupabaseServerClient();
     if (!supabase) return [];
-    const query = supabase
-      .from("orders")
-      .select("*, items:order_items(*), staff:staff_members(id, profile:profiles(full_name))")
-      .order("shopify_created_at", { ascending: false });
 
-    const { data, error } = await query;
-    if (error) throw new Error(error.message);
-    orders = (data || []).map((row) => {
+    const allRows: Record<string, unknown>[] = [];
+    const pageSize = 1000;
+    let offset = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from("orders")
+        .select("*, items:order_items(*), staff:staff_members(id, profile:profiles(full_name))")
+        .order("shopify_created_at", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) throw new Error(error.message);
+      if (!data || data.length === 0) break;
+      allRows.push(...data);
+      if (data.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    orders = allRows.map((row) => {
       const staffJoined = row.staff as { profile?: { full_name?: string } } | null;
+      const itemsList = (row.items as Array<Record<string, unknown>> | undefined) || [];
       return {
         ...row,
         total_amount: Number(row.total_amount),
         assigned_staff_name: staffJoined?.profile?.full_name || null,
-        items: (row.items || []).map((it: Record<string, unknown>) => ({
+        items: itemsList.map((it) => ({
           ...it,
           unit_price: Number(it.unit_price),
         })),

@@ -39,6 +39,7 @@ export function computeDashboardMetrics(params: {
   });
 
   const activeOrders = filteredOrders.filter((o) => !o.is_cancelled);
+  const cancelledOrdersCount = filteredOrders.length - activeOrders.length;
   const currency = activeOrders[0]?.currency || params.orders[0]?.currency || "INR";
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -292,7 +293,9 @@ export function computeDashboardMetrics(params: {
   return {
     business_date_ist: todayIst,
     currency,
-    total_orders: activeOrders.length,
+    total_orders: filteredOrders.length,
+    active_orders: activeOrders.length,
+    cancelled_orders: cancelledOrdersCount,
     total_order_value: totalOrderValue,
     average_order_value: averageOrderValue,
     todays_new_orders: todaysNewOrders,
