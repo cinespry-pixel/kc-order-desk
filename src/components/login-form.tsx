@@ -96,8 +96,11 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Authorized Workspace
               </span>
-              <h1 className="mt-4 text-[22px] font-semibold tracking-[-0.02em] text-ink">
-                KC Workspace by Siva Keerthivasan
+              <h1 className="mt-4 text-[22px] leading-tight">
+                <span className="kc-wordmark-shine">KC Workspace</span>
+                <span className="mt-1 block text-[14px] font-medium text-muted">
+                  by Siva Keerthivasan
+                </span>
               </h1>
               <p className="mt-2.5 text-[13px] leading-relaxed text-muted">
                 Unified Shopify order fulfillment, shared staff processing, WhatsApp Cloud reports, creative production, and team communication for K. Chinnadurai &amp; Co.
@@ -133,7 +136,13 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
                 {resetMode ? "Password Recovery" : "Team Sign In"}
               </p>
               <h2 className="mt-1 text-[19px] font-semibold tracking-[-0.015em] text-ink">
-                {resetMode ? "Reset your password" : "Sign in to KC Workspace"}
+                {resetMode ? (
+                  "Reset your password"
+                ) : (
+                  <>
+                    Sign in to <span className="kc-wordmark-shine text-[17px]">KC Workspace</span>
+                  </>
+                )}
               </h2>
             </div>
 

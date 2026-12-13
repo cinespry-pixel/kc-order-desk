@@ -202,7 +202,70 @@ body {
   animation: kc-pop-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes kc-realistic-sheen {
+  0% {
+    background-position: 135% 0;
+  }
+  44% {
+    background-position: -95% 0;
+  }
+  100% {
+    background-position: -95% 0;
+  }
+}
+
+.kc-wordmark-display {
+  font-family: "Syne", var(--font-sans), sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.kc-wordmark-shine {
+  font-family: "Syne", var(--font-sans), sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  display: inline-block;
+  color: transparent;
+  background-image: linear-gradient(
+    112deg,
+    #141519 0%,
+    #141519 36%,
+    #cf1872 44%,
+    #fff7fb 50%,
+    #f9b4d4 54%,
+    #141519 62%,
+    #141519 100%
+  );
+  background-size: 260% 100%;
+  background-position: 135% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: kc-realistic-sheen 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) infinite;
+}
+
+.dark .kc-wordmark-shine {
+  background-image: linear-gradient(
+    112deg,
+    #e5e7eb 0%,
+    #e5e7eb 36%,
+    #e43d8f 44%,
+    #ffffff 50%,
+    #fbcfe8 54%,
+    #e5e7eb 62%,
+    #e5e7eb 100%
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .kc-wordmark-shine {
+    animation: none !important;
+    background: none;
+    color: var(--text-ink);
+    -webkit-text-fill-color: var(--text-ink);
+  }
   *,
   *::before,
   *::after {

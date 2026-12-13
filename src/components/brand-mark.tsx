@@ -19,10 +19,10 @@ export function BrandMark({
       />
       {!compact && (
         <div className="min-w-0 leading-tight">
-          <div className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-ink">
+          <div className="truncate text-[13.5px] leading-none kc-wordmark-shine">
             {title}
           </div>
-          <div className="truncate text-[11px] font-medium text-muted">
+          <div className="mt-1 truncate text-[10.5px] font-medium tracking-[0.02em] text-muted">
             {subtitle}
           </div>
         </div>

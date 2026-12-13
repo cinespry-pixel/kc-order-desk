@@ -41,10 +41,10 @@ export function KcLoaderScreen({
         />
 
         <div className="mt-4 text-center">
-          <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
+          <div className="text-[16px] leading-none kc-wordmark-shine">
             KC Workspace
           </div>
-          <div className="mt-0.5 text-[12px] text-muted">
+          <div className="mt-1.5 text-[11.5px] font-medium text-muted">
             by Siva Keerthivasan
           </div>
         </div>

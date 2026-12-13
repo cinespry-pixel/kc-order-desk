@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import "@fontsource-variable/inter/wght.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/syne/700.css";
+import "@fontsource/syne/800.css";
 import "./globals.css";
 import { MotionRoot } from "@/components/ui/motion-root";
 import { PwaRegister } from "@/components/pwa-register";
