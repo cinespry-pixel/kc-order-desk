@@ -566,9 +566,9 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
   {
     provider_key: "google_gemini",
     category: "ai",
-    display_name: "Google Gemini AI",
+    display_name: "Google Gemini AI (Recommended Free Tier)",
     description:
-      "Powers AI Marketing Copilot, Tamil/English ad copy, sentiment analysis, and intent detection.",
+      "Best overall & generous FREE tier (aistudio.google.com). Powers KC Live AI Project & Report Analyst, Copilot, Tamil/English copy, and intent detection.",
     required_fields: [
       {
         key: "model",
@@ -578,12 +578,34 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
       },
       {
         key: "api_key",
-        label: "Google AI Studio / Gemini API Key",
+        label: "Google AI Studio / Gemini API Key (Free Tier)",
         secret: true,
         placeholder: "AIza...",
       },
     ],
-    docs_note: "Validated live against generativelanguage.googleapis.com/v1beta/models.",
+    docs_note: "Get a free API key at aistudio.google.com (no credit card required for free quota). Validated live against generativelanguage.googleapis.com.",
+  },
+  {
+    provider_key: "groq_ai",
+    category: "ai",
+    display_name: "Groq Cloud Free AI (Llama 3.3 70B)",
+    description:
+      "Ultra-fast FREE tier Llama 3.3 70B backup LLM for KC Live AI Chat & Report Analytics (console.groq.com).",
+    required_fields: [
+      {
+        key: "model",
+        label: "Groq Model",
+        defaultValue: "llama-3.3-70b-versatile",
+        placeholder: "llama-3.3-70b-versatile",
+      },
+      {
+        key: "api_key",
+        label: "Groq Free API Key",
+        secret: true,
+        placeholder: "gsk_...",
+      },
+    ],
+    docs_note: "Free tier key at console.groq.com. Validated live against api.groq.com/openai/v1/models.",
   },
   {
     provider_key: "openai_ai",
@@ -1002,6 +1024,17 @@ export async function testMarketingProviderConnection(
       );
       if (!res.ok) return { ok: false, status: "error", message: `Gemini returned HTTP ${res.status}` };
       return { ok: true, status: "connected", message: "Gemini API key verified live." };
+    }
+
+    if (providerKey === "groq_ai") {
+      const apiKey = secrets.api_key || "";
+      if (!apiKey) return { ok: false, status: "error", message: "Groq API key required." };
+      const res = await fetch("https://api.groq.com/openai/v1/models", {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return { ok: false, status: "error", message: `Groq returned HTTP ${res.status}` };
+      return { ok: true, status: "connected", message: "Groq Cloud Free AI verified live." };
     }
 
     if (providerKey === "openai_ai") {

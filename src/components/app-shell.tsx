@@ -48,6 +48,7 @@ import {
   Settings,
   Sliders,
   Smartphone,
+  Sparkles,
   Sun,
   Timer,
   TrendingUp,
@@ -58,6 +59,7 @@ import {
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { KcLoaderScreen } from "@/components/kc-loader";
+import { LiveAiAssistant } from "@/components/live-ai-assistant";
 import { useTheme } from "@/components/theme-provider";
 import { useToast } from "@/components/toast-provider";
 import { UserAvatar } from "@/components/ui/primitives";
@@ -453,6 +455,7 @@ export function AppShell({
   const [marketingOpen, setMarketingOpen] = useState(true);
   const [teamHubOpen, setTeamHubOpen] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const [cmdIndex, setCmdIndex] = useState(0);
@@ -1036,6 +1039,17 @@ export function AppShell({
                 {istClock || "— IST"}
               </span>
 
+              {/* Global Live AI Project & Report Analyst Trigger */}
+              <button
+                type="button"
+                onClick={() => setAiOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-rule bg-surface px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-accent hover:text-accent"
+                aria-label="Open Live AI Analyst"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-accent" />
+                <span className="hidden sm:inline">Live AI</span>
+              </button>
+
               {/* Theme Selector */}
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
@@ -1441,6 +1455,8 @@ export function AppShell({
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
+        {/* Global Live AI Project & Reports Chat Drawer */}
+        <LiveAiAssistant open={aiOpen} onOpenChange={setAiOpen} userRole={user.role_id} />
       </div>
     </Tooltip.Provider>
   );

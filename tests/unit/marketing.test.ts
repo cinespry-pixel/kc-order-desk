@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MARKETING_PROVIDER_CATALOG,
   analyzeSmsText,
   redactSensitiveFields,
   testMarketingProviderConnection,
@@ -181,5 +182,12 @@ describe("Marketing OS Core Logic", () => {
     );
     expect(badManual.ok).toBe(false);
     expect(badManual.status).toBe("error");
+  });
+
+  it("includes free-tier Google Gemini and Groq Cloud AI adapters in provider catalog", () => {
+    const gemini = MARKETING_PROVIDER_CATALOG.find((p) => p.provider_key === "google_gemini");
+    const groq = MARKETING_PROVIDER_CATALOG.find((p) => p.provider_key === "groq_ai");
+    expect(gemini?.display_name).toContain("Free");
+    expect(groq?.display_name).toContain("Free");
   });
 });

@@ -402,6 +402,20 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
       .click();
     await expect(page.getByRole("button", { name: /Save Draft \(Requires Approval\)/i })).toBeVisible();
 
+    // Global Live AI Analyst Drawer (available across full workspace & reports)
+    await page.getByRole("button", { name: "Open Live AI Analyst" }).click();
+    await expect(page.getByText("KC Live AI Analyst")).toBeVisible();
+    await page
+      .getByRole("button", { name: /Give me a full project & fulfillment health report/i })
+      .click();
+    await expect(page.getByText(/KC Workspace Executive & Full Project Report/i)).toBeVisible();
+    await page
+      .getByPlaceholder(/Ask anything about orders, reports/i)
+      .fill("Which AI is best and free?");
+    await page.getByRole("button", { name: "Send question to KC Live AI" }).click();
+    await expect(page.getByText(/Google Gemini 2.5 Flash/i).first()).toBeVisible();
+    await page.getByRole("button", { name: "Close KC Live AI" }).click();
+
     // Settings: Integration Doctor + Marketplace + Governance Controls + Manual Option for any integration
     await page.goto("/marketing/settings");
     await expect(page.getByRole("heading", { name: "Integration Doctor" })).toBeVisible();
