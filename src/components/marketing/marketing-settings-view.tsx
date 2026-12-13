@@ -5,6 +5,8 @@ import {
   Activity,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   Link2,
   PlugZap,
@@ -70,6 +72,7 @@ export function MarketingSettingsView({
   const [connectionMode, setConnectionMode] = useState<"api" | "manual">("api");
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [secretValues, setSecretValues] = useState<Record<string, string>>({});
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
   const [manualLabel, setManualLabel] = useState("");
   const [manualEndpoint, setManualEndpoint] = useState("");
   const [manualNotes, setManualNotes] = useState("");
@@ -139,7 +142,7 @@ export function MarketingSettingsView({
       if (f.secret) {
         nextSecrets[f.key] = "";
       } else {
-        nextFields[f.key] = String(p.config[f.key] ?? "");
+        nextFields[f.key] = String(p.config[f.key] ?? f.defaultValue ?? "");
       }
     }
     const existingMode =
@@ -148,6 +151,7 @@ export function MarketingSettingsView({
     setConnectionMode(existingMode);
     setFieldValues(nextFields);
     setSecretValues(nextSecrets);
+    setRevealedSecrets({});
     setManualLabel(String(p.config?.manual_account_label ?? ""));
     setManualEndpoint(String(p.config?.manual_endpoint_url ?? ""));
     setManualNotes(String(p.config?.manual_notes ?? ""));
@@ -739,7 +743,7 @@ export function MarketingSettingsView({
                       onClick={() => openModal(p, "api")}
                     >
                       <KeyRound className="h-3 w-3" />
-                      API Setup
+                      Configure
                     </Button>
                     <Button
                       variant="subtle"
@@ -908,41 +912,116 @@ export function MarketingSettingsView({
               </div>
             )}
 
-            {/* Provider Specific Fields */}
-            <div className="mt-4 space-y-3">
-              {editingProvider.required_fields.map((f) => {
-                if (connectionMode === "manual" && f.secret) return null;
+            {/* Provider Specific Fields — Account Identifiers & Credentials */}
+            <div className="mt-4 space-y-4">
+              {(() => {
+                const publicFields = editingProvider.required_fields.filter((f) => !f.secret);
+                const secretFields =
+                  connectionMode === "manual"
+                    ? []
+                    : editingProvider.required_fields.filter((f) => f.secret);
+
                 return (
-                  <div key={f.key}>
-                    <label className="text-[12px] font-medium text-muted">
-                      {f.label}
-                      {connectionMode === "manual" ? " (Optional in Manual Mode)" : ""}
-                    </label>
-                    <input
-                      type={f.secret ? "password" : "text"}
-                      value={
-                        f.secret
-                          ? secretValues[f.key] ?? ""
-                          : fieldValues[f.key] ?? ""
-                      }
-                      placeholder={
-                        f.secret && editingProvider.has_secrets
-                          ? "Saved (enter new value to rotate)"
-                          : f.placeholder || ""
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (f.secret) {
-                          setSecretValues((s) => ({ ...s, [f.key]: val }));
-                        } else {
-                          setFieldValues((c) => ({ ...c, [f.key]: val }));
-                        }
-                      }}
-                      className="mt-1 h-9 w-full rounded-[9px] border border-rule bg-panel/60 px-3 text-[13px] text-ink outline-none focus:border-accent"
-                    />
-                  </div>
+                  <>
+                    {publicFields.length > 0 && (
+                      <div className="space-y-2.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                          Account & Endpoint Identifiers
+                        </p>
+                        {publicFields.map((f) => (
+                          <div key={f.key}>
+                            <label className="text-[12px] font-medium text-ink">
+                              {f.label}
+                              {!f.optional && connectionMode === "api" && (
+                                <span className="ml-0.5 text-crimson">*</span>
+                              )}
+                              {(f.optional || connectionMode === "manual") && (
+                                <span className="ml-1.5 text-[11px] font-normal text-muted">
+                                  (Optional)
+                                </span>
+                              )}
+                            </label>
+                            <input
+                              type="text"
+                              value={fieldValues[f.key] ?? ""}
+                              placeholder={f.placeholder || ""}
+                              onChange={(e) =>
+                                setFieldValues((c) => ({ ...c, [f.key]: e.target.value }))
+                              }
+                              className="mt-1 h-9 w-full rounded-[9px] border border-rule bg-panel/60 px-3 text-[13px] text-ink outline-none focus:border-accent"
+                            />
+                            {f.helpText && (
+                              <p className="mt-1 text-[11px] text-muted">{f.helpText}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {secretFields.length > 0 && (
+                      <div className="space-y-2.5 rounded-[12px] border border-rule bg-panel/30 p-3.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                          API Secrets & Tokens (Encrypted Server-Side)
+                        </p>
+                        {secretFields.map((f) => {
+                          const isShown = Boolean(revealedSecrets[f.key]);
+                          return (
+                            <div key={f.key}>
+                              <label className="text-[12px] font-medium text-ink">
+                                {f.label}
+                                {!f.optional && <span className="ml-0.5 text-crimson">*</span>}
+                                {f.optional && (
+                                  <span className="ml-1.5 text-[11px] font-normal text-muted">
+                                    (Optional)
+                                  </span>
+                                )}
+                              </label>
+                              <div className="relative mt-1">
+                                <input
+                                  type={isShown ? "text" : "password"}
+                                  value={secretValues[f.key] ?? ""}
+                                  placeholder={
+                                    editingProvider.has_secrets
+                                      ? "Saved securely — paste new token to update"
+                                      : f.placeholder || ""
+                                  }
+                                  onChange={(e) =>
+                                    setSecretValues((s) => ({
+                                      ...s,
+                                      [f.key]: e.target.value,
+                                    }))
+                                  }
+                                  className="h-9 w-full rounded-[9px] border border-rule bg-surface pl-3 pr-9 text-[13px] text-ink outline-none focus:border-accent"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={isShown ? `Hide ${f.label}` : `Show ${f.label}`}
+                                  onClick={() =>
+                                    setRevealedSecrets((r) => ({
+                                      ...r,
+                                      [f.key]: !r[f.key],
+                                    }))
+                                  }
+                                  className="absolute right-2.5 top-2 text-muted hover:text-ink"
+                                >
+                                  {isShown ? (
+                                    <EyeOff className="h-4 w-4" />
+                                  ) : (
+                                    <Eye className="h-4 w-4" />
+                                  )}
+                                </button>
+                              </div>
+                              {f.helpText && (
+                                <p className="mt-1 text-[11px] text-muted">{f.helpText}</p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 );
-              })}
+              })()}
             </div>
 
             <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-rule pt-4">

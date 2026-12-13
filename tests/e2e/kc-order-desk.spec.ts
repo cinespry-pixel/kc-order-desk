@@ -409,6 +409,12 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Save Governance Settings" }).click();
     await expect(page.getByText(/Marketing governance settings saved/i)).toBeVisible();
 
+    await page.getByRole("button", { name: "Configure" }).nth(1).click();
+    await expect(page.getByText(/Account & Endpoint Identifiers/i)).toBeVisible();
+    await expect(page.getByText(/API Secrets & Tokens/i)).toBeVisible();
+    await expect(page.getByText(/IG Professional \/ Business Account ID/i)).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+
     await page.getByRole("button", { name: "Manual", exact: true }).first().click();
     await page
       .getByPlaceholder(/e\.g\. @k\.chinnaduraico/i)

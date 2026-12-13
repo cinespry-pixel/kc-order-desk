@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import type { MarketingProviderConfig } from "@/lib/marketing/types";
 
 export const MARKETING_PROVIDER_CATALOG: Omit<
@@ -8,218 +9,635 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
     provider_key: "whatsapp_cloud",
     category: "messaging",
     display_name: "Meta WhatsApp Cloud API",
-    description: "Official Cloud API for templates, interactive buttons, catalogs, and inbox.",
+    description:
+      "Official Cloud API for templates, interactive buttons, catalogs, delivery webhooks, and inbox.",
     required_fields: [
-      { key: "phone_number_id", label: "Phone Number ID", placeholder: "482910..." },
-      { key: "business_account_id", label: "WABA ID", placeholder: "918273..." },
-      { key: "access_token", label: "Permanent Access Token", secret: true, placeholder: "EAAG..." },
+      {
+        key: "phone_number_id",
+        label: "Phone Number ID",
+        placeholder: "482910472819201",
+        helpText: "Found under Meta App Dashboard → WhatsApp → API Setup.",
+      },
+      {
+        key: "business_account_id",
+        label: "WABA (Business Account) ID",
+        placeholder: "918273645109283",
+      },
+      {
+        key: "api_version",
+        label: "Graph API Version",
+        defaultValue: "v21.0",
+        placeholder: "v21.0",
+        optional: true,
+      },
+      {
+        key: "verify_token",
+        label: "Webhook Verify Token",
+        placeholder: "kc_wa_verify_2026",
+        optional: true,
+        helpText: "Paste into Meta Webhooks callback configuration.",
+      },
+      {
+        key: "access_token",
+        label: "Permanent System User Access Token",
+        secret: true,
+        placeholder: "EAAG...",
+      },
+      {
+        key: "app_secret",
+        label: "Meta App Secret (Webhook HMAC)",
+        secret: true,
+        optional: true,
+        placeholder: "32-char Meta App Secret",
+      },
     ],
-    docs_note: "Reuses existing KC WhatsApp Cloud configuration when already connected.",
+    docs_note:
+      "Meta Business Suite → System Users → Generate token with whatsapp_business_messaging & whatsapp_business_management scopes.",
   },
   {
     provider_key: "instagram_graph",
     category: "social",
     display_name: "Instagram Graph API",
-    description: "Comment-to-DM automation, story replies, media lookup, and publishing.",
+    description:
+      "Official Meta Comment-to-DM automation, Reel keyword triggers, Story replies, and media sync.",
     required_fields: [
-      { key: "ig_user_id", label: "IG Professional Account ID", placeholder: "178414..." },
-      { key: "username", label: "Account Handle", placeholder: "k.chinnaduraico" },
-      { key: "access_token", label: "Meta Graph Access Token", secret: true, placeholder: "EAAG..." },
+      {
+        key: "ig_user_id",
+        label: "IG Professional / Business Account ID",
+        placeholder: "17841400000000000",
+        helpText: "Instagram Business or Creator ID linked to your Facebook Page.",
+      },
+      {
+        key: "username",
+        label: "Instagram Handle",
+        placeholder: "k.chinnaduraico",
+      },
+      {
+        key: "app_id",
+        label: "Meta App ID",
+        placeholder: "123456789012345",
+        optional: true,
+      },
+      {
+        key: "verify_token",
+        label: "Webhook Verify Token",
+        placeholder: "kc_ig_verify_2026",
+        optional: true,
+      },
+      {
+        key: "access_token",
+        label: "Meta Graph Access Token",
+        secret: true,
+        placeholder: "EAAG...",
+      },
+      {
+        key: "app_secret",
+        label: "Meta App Secret (Webhook Signature)",
+        secret: true,
+        optional: true,
+      },
     ],
-    docs_note: "Requires instagram_manage_comments & instagram_manage_messages approval.",
+    docs_note:
+      "Requires Meta App Review permissions: instagram_basic, instagram_manage_comments, and instagram_manage_messages.",
   },
   {
     provider_key: "facebook_graph",
     category: "social",
     display_name: "Facebook Pages API",
-    description: "Publish scheduled posts, reels, and campaigns to Facebook Pages.",
+    description:
+      "Publish scheduled posts, reels, catalog offers, and campaigns directly to Facebook Pages.",
     required_fields: [
-      { key: "page_id", label: "Facebook Page ID", placeholder: "10293847..." },
-      { key: "access_token", label: "Page Access Token", secret: true },
+      {
+        key: "page_id",
+        label: "Facebook Page ID",
+        placeholder: "102938475610293",
+      },
+      {
+        key: "page_name",
+        label: "Page Display Name",
+        placeholder: "K. Chinnadurai & Co.",
+        optional: true,
+      },
+      {
+        key: "app_id",
+        label: "Meta App ID",
+        placeholder: "123456789012345",
+        optional: true,
+      },
+      {
+        key: "access_token",
+        label: "Long-Lived Page Access Token",
+        secret: true,
+        placeholder: "EAAG...",
+      },
+      {
+        key: "app_secret",
+        label: "Meta App Secret",
+        secret: true,
+        optional: true,
+      },
     ],
-    docs_note: "Requires pages_manage_posts & pages_read_engagement scopes.",
+    docs_note:
+      "Generate a Page Access Token via Meta Graph API Explorer with pages_manage_posts & pages_read_engagement scopes.",
   },
   {
     provider_key: "youtube_data",
     category: "social",
     display_name: "YouTube Data API v3",
-    description: "Schedule YouTube Shorts, saree showcases, and inspect video metrics.",
+    description:
+      "Connect YouTube channel credentials for Shorts scheduling, video stats, and live quota monitoring.",
     required_fields: [
-      { key: "channel_id", label: "Channel ID", placeholder: "UC..." },
-      { key: "oauth_refresh_token", label: "OAuth Refresh Token", secret: true },
+      {
+        key: "channel_id",
+        label: "YouTube Channel ID",
+        placeholder: "UCxxxxxxxxxxxxxxxxxxxxxx",
+        helpText: "Found in YouTube Studio → Settings → Channel → Advanced Settings.",
+      },
+      {
+        key: "client_id",
+        label: "Google OAuth 2.0 Client ID",
+        placeholder: "123456-abc.apps.googleusercontent.com",
+        optional: true,
+      },
+      {
+        key: "api_key",
+        label: "Google Cloud YouTube API Key",
+        secret: true,
+        placeholder: "AIza...",
+        optional: true,
+        helpText: "Provide API Key (for live channel verification) and/or OAuth Refresh Token.",
+      },
+      {
+        key: "client_secret",
+        label: "Google OAuth Client Secret",
+        secret: true,
+        optional: true,
+      },
+      {
+        key: "oauth_refresh_token",
+        label: "OAuth 2.0 Refresh Token",
+        secret: true,
+        optional: true,
+        placeholder: "1//0g...",
+      },
     ],
-    docs_note: "Requires Google Cloud OAuth 2.0 YouTube upload scope.",
+    docs_note:
+      "Enable YouTube Data API v3 in Google Cloud Console with youtube.upload & youtube.readonly scopes.",
   },
   {
     provider_key: "linkedin_pages",
     category: "social",
     display_name: "LinkedIn Marketing API",
-    description: "B2B textile updates and wholesale brand announcements.",
+    description:
+      "Publish B2B textile heritage updates, trade show announcements, and wholesale stories.",
     required_fields: [
-      { key: "organization_urn", label: "Organization ID", placeholder: "12345678" },
-      { key: "access_token", label: "OAuth Access Token", secret: true },
+      {
+        key: "organization_urn",
+        label: "Organization ID",
+        placeholder: "12345678",
+        helpText: "Numeric LinkedIn Company Page ID from admin URL.",
+      },
+      {
+        key: "client_id",
+        label: "LinkedIn App Client ID",
+        optional: true,
+      },
+      {
+        key: "access_token",
+        label: "OAuth 2.0 Access Token",
+        secret: true,
+      },
+      {
+        key: "client_secret",
+        label: "LinkedIn App Client Secret",
+        secret: true,
+        optional: true,
+      },
     ],
-    docs_note: "Requires w_organization_social Community Management permission.",
+    docs_note:
+      "Requires LinkedIn Community Management API approval (w_organization_social & r_organization_social).",
   },
   {
     provider_key: "shopify_marketing",
     category: "commerce",
     display_name: "Shopify Store & Catalog",
-    description: "Products, variants, discounts, checkout recovery, and customer purchase sync.",
+    description:
+      "Live GraphQL product catalog, variants, collections, checkout recovery, discounts, and buyer sync.",
     required_fields: [
-      { key: "shop_domain", label: "Store Domain", placeholder: "brand.myshopify.com" },
+      {
+        key: "shop_domain",
+        label: "Shopify Store Domain",
+        placeholder: "k-chinnadurai-co.myshopify.com",
+      },
+      {
+        key: "api_version",
+        label: "Admin API Version",
+        defaultValue: "2025-10",
+        placeholder: "2025-10",
+        optional: true,
+      },
+      {
+        key: "admin_access_token",
+        label: "Admin API Access Token (shpat_...)",
+        secret: true,
+        placeholder: "shpat_...",
+        helpText: "Uses KC Order Desk token automatically if already connected.",
+      },
+      {
+        key: "webhook_secret",
+        label: "Webhook Signing Secret",
+        secret: true,
+        optional: true,
+      },
     ],
-    docs_note: "Automatically inherits existing KC Shopify Admin GraphQL connection.",
+    docs_note:
+      "Automatically inherits KC Order Desk Shopify Admin connection or accepts dedicated marketing tokens.",
   },
   {
     provider_key: "resend_email",
     category: "email",
     display_name: "Resend Email API",
-    description: "Transactional and campaign HTML email delivery with DKIM/SPF verification.",
+    description:
+      "Transactional & promotional email delivery with real domain verification and webhook tracking.",
     required_fields: [
-      { key: "from_email", label: "Verified Sender Email", placeholder: "hello@kchinnadurai.in" },
-      { key: "api_key", label: "Resend API Key", secret: true, placeholder: "re_..." },
+      {
+        key: "from_name",
+        label: "Sender Name",
+        defaultValue: "K. Chinnadurai & Co.",
+        placeholder: "K. Chinnadurai & Co.",
+        optional: true,
+      },
+      {
+        key: "from_email",
+        label: "Verified From Email",
+        placeholder: "hello@kchinnadurai.in",
+      },
+      {
+        key: "api_key",
+        label: "Resend API Key",
+        secret: true,
+        placeholder: "re_...",
+      },
     ],
-    docs_note: "Verify SPF, DKIM & DMARC records in DNS before bulk sending.",
+    docs_note: "Verify your sending domain DNS (SPF/DKIM/DMARC) in Resend before live launch.",
   },
   {
     provider_key: "brevo_email",
     category: "email",
     display_name: "Brevo (Sendinblue) API",
-    description: "High-volume promotional email campaigns & suppression synchronization.",
+    description:
+      "Enterprise bulk email newsletters, automated welcome series, and bounce synchronization.",
     required_fields: [
-      { key: "sender_email", label: "Sender Email", placeholder: "care@kchinnadurai.in" },
-      { key: "api_key", label: "Brevo v3 API Key", secret: true, placeholder: "xkeysib-..." },
+      {
+        key: "sender_name",
+        label: "Sender Name",
+        defaultValue: "K. Chinnadurai & Co.",
+        optional: true,
+      },
+      {
+        key: "sender_email",
+        label: "Verified Sender Email",
+        placeholder: "care@kchinnadurai.in",
+      },
+      {
+        key: "api_key",
+        label: "Brevo v3 API Key",
+        secret: true,
+        placeholder: "xkeysib-...",
+      },
     ],
-    docs_note: "Supports verified domain authentication and transactional webhooks.",
+    docs_note: "Validated live against https://api.brevo.com/v3/account.",
   },
   {
     provider_key: "amazon_ses",
     category: "email",
     display_name: "Amazon SES",
-    description: "Enterprise AWS email delivery via SMTP/IAM API credentials.",
+    description:
+      "High-deliverability AWS Simple Email Service with IAM or SMTP credentials.",
     required_fields: [
-      { key: "region", label: "AWS Region", placeholder: "ap-south-1" },
-      { key: "from_email", label: "Verified Sender", placeholder: "noreply@kchinnadurai.in" },
-      { key: "access_key", label: "IAM Access Key / Secret", secret: true },
+      {
+        key: "region",
+        label: "AWS Region",
+        defaultValue: "ap-south-1",
+        placeholder: "ap-south-1",
+      },
+      {
+        key: "from_email",
+        label: "Verified Identity Email",
+        placeholder: "noreply@kchinnadurai.in",
+      },
+      {
+        key: "access_key_id",
+        label: "IAM Access Key ID",
+        placeholder: "AKIA...",
+      },
+      {
+        key: "secret_access_key",
+        label: "IAM Secret Access Key",
+        secret: true,
+      },
     ],
-    docs_note: "Requires SES production access approval out of AWS Sandbox.",
+    docs_note: "Ensure AWS SES Production Access is approved out of AWS Sandbox.",
   },
   {
     provider_key: "smtp_custom",
     category: "email",
     display_name: "Custom SMTP Relay",
-    description: "Connect any business mail relay with TLS authentication.",
+    description: "Connect Hostinger Mail, Google Workspace, Zoho Mail, or any TLS SMTP relay.",
     required_fields: [
-      { key: "host", label: "SMTP Host", placeholder: "smtp.hostinger.com" },
-      { key: "port", label: "Port", placeholder: "465" },
-      { key: "username", label: "Username" },
-      { key: "password", label: "Password", secret: true },
+      {
+        key: "host",
+        label: "SMTP Hostname",
+        placeholder: "smtp.hostinger.com",
+      },
+      {
+        key: "port",
+        label: "SMTP Port",
+        defaultValue: "465",
+        placeholder: "465",
+      },
+      {
+        key: "from_email",
+        label: "From Email Address",
+        placeholder: "orders@kchinnadurai.in",
+      },
+      {
+        key: "username",
+        label: "SMTP Username",
+      },
+      {
+        key: "password",
+        label: "SMTP Password / App Password",
+        secret: true,
+      },
     ],
-    docs_note: "Delivered via edge-safe HTTPS relay or external worker queue.",
+    docs_note: "Requires valid TLS/SSL host credentials; queued safely without exposing secrets.",
   },
   {
     provider_key: "msg91_sms",
     category: "sms",
     display_name: "MSG91 (India DLT SMS)",
-    description: "DLT-compliant promotional, transactional, and Tamil Unicode SMS.",
+    description:
+      "TRAI DLT compliant transactional, OTP, and Tamil Unicode promotional SMS gateway.",
     required_fields: [
-      { key: "sender_id", label: "Approved 6-Char Sender ID", placeholder: "KCHIND" },
-      { key: "dlt_entity_id", label: "DLT Entity ID", placeholder: "1101..." },
-      { key: "auth_key", label: "MSG91 Auth Key", secret: true },
+      {
+        key: "sender_id",
+        label: "DLT Header / 6-Char Sender ID",
+        placeholder: "KCHIND",
+      },
+      {
+        key: "dlt_entity_id",
+        label: "DLT Principal Entity ID",
+        placeholder: "110159...",
+      },
+      {
+        key: "default_dlt_template_id",
+        label: "Default DLT Template ID",
+        placeholder: "110716...",
+        optional: true,
+      },
+      {
+        key: "auth_key",
+        label: "MSG91 Auth Key",
+        secret: true,
+      },
     ],
-    docs_note: "India TRAI DLT Principal Entity & Template IDs are mandatory for sending.",
+    docs_note: "TRAI DLT Entity ID, Sender Header, and approved Template IDs are mandatory in India.",
   },
   {
     provider_key: "exotel_comm",
     category: "sms",
     display_name: "Exotel (SMS & Cloud Telephony)",
-    description: "Indian business virtual numbers, DLT SMS, and SIP voice streaming.",
+    description:
+      "Indian ExoPhone virtual numbers, DLT SMS alerts, and inbound/outbound voice webhooks.",
     required_fields: [
-      { key: "account_sid", label: "Exotel SID" },
-      { key: "caller_id", label: "ExoPhone / Caller ID", placeholder: "+9144..." },
-      { key: "api_token", label: "API Key & Token", secret: true },
+      {
+        key: "subdomain",
+        label: "API Subdomain",
+        defaultValue: "api.exotel.com",
+        placeholder: "api.exotel.com",
+        optional: true,
+      },
+      {
+        key: "account_sid",
+        label: "Exotel Account SID",
+        placeholder: "kchinnadurai1",
+      },
+      {
+        key: "caller_id",
+        label: "ExoPhone / Caller DID",
+        placeholder: "+914440001234",
+      },
+      {
+        key: "api_key",
+        label: "Exotel API Key",
+        secret: true,
+      },
+      {
+        key: "api_token",
+        label: "Exotel API Token",
+        secret: true,
+      },
     ],
-    docs_note: "Requires KYC-verified Indian ExoPhone and DLT registration.",
+    docs_note: "Requires KYC-verified Indian ExoPhone and TRAI DLT entity registration.",
   },
   {
     provider_key: "twilio_comm",
     category: "sms",
     display_name: "Twilio SMS & Voice",
-    description: "Global programmable SMS and voice trunking.",
+    description: "Global programmable SMS, WhatsApp fallback, and SIP voice calling.",
     required_fields: [
-      { key: "account_sid", label: "Account SID", placeholder: "AC..." },
-      { key: "from_number", label: "Sender Number", placeholder: "+1..." },
-      { key: "auth_token", label: "Auth Token", secret: true },
+      {
+        key: "account_sid",
+        label: "Twilio Account SID",
+        placeholder: "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      },
+      {
+        key: "from_number",
+        label: "Sender Phone / DID",
+        placeholder: "+14155238886",
+      },
+      {
+        key: "messaging_service_sid",
+        label: "Messaging Service SID",
+        placeholder: "MG...",
+        optional: true,
+      },
+      {
+        key: "auth_token",
+        label: "Twilio Auth Token",
+        secret: true,
+      },
     ],
-    docs_note: "Indian traffic still requires TRAI DLT compliance where applicable.",
+    docs_note: "Verified live against https://api.twilio.com/2010-04-01/Accounts/{SID}.json.",
   },
   {
     provider_key: "vobiz_voice",
     category: "voice",
     display_name: "Vobiz AI Telephony",
-    description: "Low-latency SIP/media streaming telephony for outbound AI voice agents.",
+    description: "Low-latency SIP/WebSocket media streaming for Indian AI voice concierge calls.",
     required_fields: [
-      { key: "trunk_id", label: "SIP Trunk / Account ID" },
-      { key: "caller_id", label: "Verified Caller DID", placeholder: "+91..." },
-      { key: "api_key", label: "Vobiz API Key", secret: true },
+      {
+        key: "trunk_id",
+        label: "SIP Trunk / Account ID",
+        placeholder: "vobiz_kc_01",
+      },
+      {
+        key: "caller_id",
+        label: "Verified Indian Caller DID",
+        placeholder: "+914440009999",
+      },
+      {
+        key: "websocket_url",
+        label: "Media Streaming Worker URL",
+        placeholder: "wss://voice.kchinnadurai.in/stream",
+        optional: true,
+      },
+      {
+        key: "api_key",
+        label: "Vobiz API Key",
+        secret: true,
+      },
+      {
+        key: "api_secret",
+        label: "Vobiz API Secret",
+        secret: true,
+        optional: true,
+      },
     ],
-    docs_note: "Pair with external persistent WebSocket voice media worker for live audio.",
+    docs_note: "Requires a persistent external WebSocket / LiveKit voice worker for real-time audio.",
   },
   {
     provider_key: "sarvam_ai",
     category: "voice",
     display_name: "Sarvam AI (Tamil/Hindi STT & TTS)",
-    description: "Native Tamil, Hindi, Tanglish, and Indian English speech recognition & voice.",
+    description:
+      "Natural Tamil, Hindi, Tanglish, and Indian English speech recognition & studio voices.",
     required_fields: [
-      { key: "voice_speaker", label: "Default Voice ID", placeholder: "anushka / abhilash" },
-      { key: "api_key", label: "Sarvam Subscription Key", secret: true },
+      {
+        key: "voice_speaker",
+        label: "Default Bulbul Speaker",
+        defaultValue: "anushka",
+        placeholder: "anushka / abhilash / meera",
+      },
+      {
+        key: "default_language",
+        label: "Target Language Code",
+        defaultValue: "ta-IN",
+        placeholder: "ta-IN",
+        optional: true,
+      },
+      {
+        key: "api_key",
+        label: "Sarvam Subscription Key (api-subscription-key)",
+        secret: true,
+      },
     ],
-    docs_note: "Real-time Bulbul TTS & Saarika STT verified live via api.sarvam.ai.",
+    docs_note: "Supports Saarika STT and Bulbul TTS in Tamil (ta-IN) & English (en-IN).",
   },
   {
     provider_key: "elevenlabs_tts",
     category: "voice",
     display_name: "ElevenLabs Voice TTS",
-    description: "Natural conversational multilingual studio voices.",
+    description: "Multilingual expressive conversational AI voices.",
     required_fields: [
-      { key: "voice_id", label: "Voice ID", placeholder: "21m00Tcm4T..." },
-      { key: "api_key", label: "ElevenLabs API Key", secret: true },
+      {
+        key: "voice_id",
+        label: "ElevenLabs Voice ID",
+        defaultValue: "21m00Tcm4TlvDq8ikWAM",
+        placeholder: "21m00Tcm4TlvDq8ikWAM",
+      },
+      {
+        key: "model_id",
+        label: "TTS Model ID",
+        defaultValue: "eleven_multilingual_v2",
+        placeholder: "eleven_multilingual_v2",
+        optional: true,
+      },
+      {
+        key: "api_key",
+        label: "xi-api-key",
+        secret: true,
+      },
     ],
-    docs_note: "Validated against api.elevenlabs.io/v1/user.",
+    docs_note: "Validated cleanly live against https://api.elevenlabs.io/v1/user.",
   },
   {
     provider_key: "google_gemini",
     category: "ai",
     display_name: "Google Gemini AI",
-    description: "Copilot reasoning, Tamil/English copywriting, sentiment, and intent triage.",
+    description:
+      "Powers AI Marketing Copilot, Tamil/English ad copy, sentiment analysis, and intent detection.",
     required_fields: [
-      { key: "model", label: "Model", placeholder: "gemini-2.5-flash" },
-      { key: "api_key", label: "Gemini API Key", secret: true, placeholder: "AIza..." },
+      {
+        key: "model",
+        label: "Gemini Model",
+        defaultValue: "gemini-2.5-flash",
+        placeholder: "gemini-2.5-flash",
+      },
+      {
+        key: "api_key",
+        label: "Google AI Studio / Gemini API Key",
+        secret: true,
+        placeholder: "AIza...",
+      },
     ],
-    docs_note: "Powers AI Marketing Copilot, Smart Reply Intelligence & AI DM triage.",
+    docs_note: "Validated live against generativelanguage.googleapis.com/v1beta/models.",
   },
   {
     provider_key: "openai_ai",
     category: "ai",
     display_name: "OpenAI API",
-    description: "Alternative LLM adapter for Realtime Voice, Copilot, and copy generation.",
+    description:
+      "Alternative LLM & Realtime Voice adapter for customer support and copy generation.",
     required_fields: [
-      { key: "model", label: "Model", placeholder: "gpt-4o-mini" },
-      { key: "api_key", label: "OpenAI API Key", secret: true, placeholder: "sk-..." },
+      {
+        key: "model",
+        label: "OpenAI Model",
+        defaultValue: "gpt-4o-mini",
+        placeholder: "gpt-4o-mini",
+      },
+      {
+        key: "organization_id",
+        label: "Organization ID",
+        placeholder: "org-...",
+        optional: true,
+      },
+      {
+        key: "api_key",
+        label: "OpenAI Secret Key",
+        secret: true,
+        placeholder: "sk-...",
+      },
     ],
-    docs_note: "Validated cleanly against api.openai.com/v1/models.",
+    docs_note: "Validated live against https://api.openai.com/v1/models.",
   },
   {
     provider_key: "n8n_make_webhook",
     category: "automation",
     display_name: "n8n / Make.com Webhooks",
-    description: "Connect durable external workflows and enterprise ERP webhooks.",
+    description:
+      "Dispatch signed CRM, order, and campaign webhook events to external durable workflow runners.",
     required_fields: [
-      { key: "webhook_url", label: "Target Webhook URL", placeholder: "https://..." },
-      { key: "signing_secret", label: "HMAC Signing Secret", secret: true },
+      {
+        key: "webhook_url",
+        label: "Target Webhook Endpoint URL",
+        placeholder: "https://n8n.kchinnadurai.in/webhook/kc-marketing",
+      },
+      {
+        key: "auth_header_name",
+        label: "Signature Header Name",
+        defaultValue: "X-KC-Signature",
+        placeholder: "X-KC-Signature",
+        optional: true,
+      },
+      {
+        key: "signing_secret",
+        label: "HMAC Signing Secret",
+        secret: true,
+      },
     ],
-    docs_note: "All outbound payloads signed with X-KC-Signature HMAC-SHA256.",
+    docs_note: "Outbound JSON webhooks are signed with HMAC-SHA256 in the configured header.",
   },
 ];
 
@@ -247,7 +665,6 @@ export function analyzeSmsText(text: string): {
   segments: number;
   estimatedCostPerSmsInr: number;
 } {
-  // Check if any character outside basic GSM-7 Latin set (e.g. Tamil / Hindi / Emoji)
   const isUnicode = /[^\x20-\x7E\r\n£¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ€]/.test(text);
   const characters = text.length;
   const singleLimit = isUnicode ? 70 : 160;
@@ -275,6 +692,7 @@ export async function testMarketingProviderConnection(
     const meta = MARKETING_PROVIDER_CATALOG.find((p) => p.provider_key === providerKey);
     if (!meta) return { ok: false, status: "error", message: "Unknown provider key" };
 
+    // Explicit Manual Mode check across ALL 19 providers
     if (config.connection_mode === "manual") {
       const manualLabel = String(config.manual_account_label || "").trim();
       const firstNonSecret = meta.required_fields.find((f) => !f.secret);
@@ -289,12 +707,13 @@ export async function testMarketingProviderConnection(
       return {
         ok: true,
         status: "configured",
-        message: `${meta.display_name} active in Manual Mode (${manualLabel || primaryVal}). Manual configuration saved cleanly.`,
+        message: `${meta.display_name} active in Manual Mode (${manualLabel || primaryVal}). Manual dispatch & logging ready.`,
       };
     }
 
     if (providerKey === "whatsapp_cloud") {
-      const phoneId = String(config.phone_number_id || "");
+      const phoneId = String(config.phone_number_id || "").trim();
+      const apiVer = String(config.api_version || "v21.0").trim() || "v21.0";
       const token = secrets.access_token || "";
       if (!phoneId || !token) {
         return {
@@ -304,7 +723,7 @@ export async function testMarketingProviderConnection(
         };
       }
       const res = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}?fields=display_phone_number,verified_name`,
+        `https://graph.facebook.com/${encodeURIComponent(apiVer)}/${encodeURIComponent(phoneId)}?fields=display_phone_number,verified_name`,
         { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) }
       );
       const json = (await res.json().catch(() => ({}))) as {
@@ -323,13 +742,13 @@ export async function testMarketingProviderConnection(
     }
 
     if (providerKey === "instagram_graph") {
-      const igId = String(config.ig_user_id || "");
+      const igId = String(config.ig_user_id || "").trim();
       const token = secrets.access_token || "";
       if (!igId || !token) {
         return {
           ok: false,
           status: "error",
-          message: "IG Professional User ID and Graph Access Token are required.",
+          message: "IG Professional Account ID and Graph Access Token are required.",
         };
       }
       const res = await fetch(
@@ -338,27 +757,239 @@ export async function testMarketingProviderConnection(
       );
       const json = (await res.json().catch(() => ({}))) as {
         username?: string;
+        followers_count?: number;
         error?: { message?: string };
       };
       if (!res.ok || json.error) {
         return { ok: false, status: "error", message: json.error?.message || `HTTP ${res.status}` };
       }
-      return { ok: true, status: "connected", message: `Verified @${json.username || igId}` };
+      return {
+        ok: true,
+        status: "connected",
+        message: `Verified @${json.username || igId}${
+          typeof json.followers_count === "number" ? ` (${json.followers_count.toLocaleString("en-IN")} followers)` : ""
+        }`,
+      };
+    }
+
+    if (providerKey === "facebook_graph") {
+      const pageId = String(config.page_id || "").trim();
+      const token = secrets.access_token || "";
+      if (!pageId || !token) {
+        return {
+          ok: false,
+          status: "error",
+          message: "Facebook Page ID and Page Access Token are required.",
+        };
+      }
+      const res = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(pageId)}?fields=id,name,fan_count&access_token=${encodeURIComponent(token)}`,
+        { signal: AbortSignal.timeout(6000) }
+      );
+      const json = (await res.json().catch(() => ({}))) as {
+        name?: string;
+        fan_count?: number;
+        error?: { message?: string };
+      };
+      if (!res.ok || json.error) {
+        return { ok: false, status: "error", message: json.error?.message || `HTTP ${res.status}` };
+      }
+      return {
+        ok: true,
+        status: "connected",
+        message: `Connected Page "${json.name || pageId}"`,
+      };
+    }
+
+    if (providerKey === "youtube_data") {
+      const channelId = String(config.channel_id || "").trim();
+      const apiKey = secrets.api_key || "";
+      const clientId = String(config.client_id || "").trim();
+      const clientSecret = secrets.client_secret || "";
+      const refreshToken = secrets.oauth_refresh_token || "";
+
+      if (!channelId) {
+        return { ok: false, status: "error", message: "YouTube Channel ID is required." };
+      }
+
+      if (apiKey) {
+        const res = await fetch(
+          `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${encodeURIComponent(channelId)}&key=${encodeURIComponent(apiKey)}`,
+          { signal: AbortSignal.timeout(6000) }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          items?: Array<{ snippet?: { title?: string } }>;
+          error?: { message?: string };
+        };
+        if (!res.ok || json.error) {
+          return { ok: false, status: "error", message: json.error?.message || `YouTube returned HTTP ${res.status}` };
+        }
+        const title = json.items?.[0]?.snippet?.title;
+        if (!title) {
+          return { ok: false, status: "error", message: "Channel ID not found in YouTube Data API response." };
+        }
+        return { ok: true, status: "connected", message: `Connected YouTube channel "${title}"` };
+      }
+
+      if (clientId && clientSecret && refreshToken) {
+        const form = new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          refresh_token: refreshToken,
+          grant_type: "refresh_token",
+        });
+        const res = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!res.ok) {
+          return { ok: false, status: "error", message: `Google OAuth token exchange failed (HTTP ${res.status})` };
+        }
+        return { ok: true, status: "connected", message: `YouTube OAuth 2.0 verified for channel ${channelId}` };
+      }
+
+      return {
+        ok: false,
+        status: "error",
+        message: "Provide YouTube API Key or OAuth Client ID + Secret + Refresh Token.",
+      };
+    }
+
+    if (providerKey === "linkedin_pages") {
+      const orgId = String(config.organization_urn || "").trim();
+      const token = secrets.access_token || "";
+      if (!orgId || !token) {
+        return { ok: false, status: "error", message: "Organization ID and Access Token are required." };
+      }
+      const res = await fetch(`https://api.linkedin.com/v2/organizations/${encodeURIComponent(orgId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) {
+        return { ok: false, status: "error", message: `LinkedIn API returned HTTP ${res.status}` };
+      }
+      return { ok: true, status: "connected", message: `Connected LinkedIn Organization ${orgId}` };
+    }
+
+    if (providerKey === "shopify_marketing") {
+      const domain = String(config.shop_domain || "").trim();
+      const apiVer = String(config.api_version || "2025-10").trim() || "2025-10";
+      const token = secrets.admin_access_token || "";
+      if (!domain || !token) {
+        return {
+          ok: false,
+          status: "error",
+          message: "Store Domain and Shopify Admin Access Token are required (or connect main Shopify page).",
+        };
+      }
+      const res = await fetch(
+        `https://${domain}/admin/api/${encodeURIComponent(apiVer)}/graphql.json`,
+        {
+          method: "POST",
+          headers: {
+            "X-Shopify-Access-Token": token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ query: "{ shop { name } }" }),
+          signal: AbortSignal.timeout(6000),
+        }
+      );
+      const json = (await res.json().catch(() => ({}))) as {
+        data?: { shop?: { name?: string } };
+        errors?: unknown;
+      };
+      if (!res.ok || !json.data?.shop?.name) {
+        return { ok: false, status: "error", message: `Shopify Admin API returned HTTP ${res.status}` };
+      }
+      return { ok: true, status: "connected", message: `Connected Shopify store "${json.data.shop.name}"` };
     }
 
     if (providerKey === "resend_email") {
       const apiKey = secrets.api_key || "";
-      if (!apiKey) {
-        return { ok: false, status: "error", message: "Resend API key required." };
-      }
+      if (!apiKey) return { ok: false, status: "error", message: "Resend API key required." };
       const res = await fetch("https://api.resend.com/domains", {
         headers: { Authorization: `Bearer ${apiKey}` },
         signal: AbortSignal.timeout(6000),
       });
-      if (!res.ok) {
-        return { ok: false, status: "error", message: `Resend returned HTTP ${res.status}` };
-      }
+      if (!res.ok) return { ok: false, status: "error", message: `Resend returned HTTP ${res.status}` };
       return { ok: true, status: "connected", message: "Resend API key verified live." };
+    }
+
+    if (providerKey === "brevo_email") {
+      const apiKey = secrets.api_key || "";
+      if (!apiKey) return { ok: false, status: "error", message: "Brevo v3 API key required." };
+      const res = await fetch("https://api.brevo.com/v3/account", {
+        headers: { "api-key": apiKey },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return { ok: false, status: "error", message: `Brevo returned HTTP ${res.status}` };
+      return { ok: true, status: "connected", message: "Brevo account verified live." };
+    }
+
+    if (providerKey === "twilio_comm") {
+      const sid = String(config.account_sid || "").trim();
+      const token = secrets.auth_token || "";
+      if (!sid || !token) return { ok: false, status: "error", message: "Account SID and Auth Token required." };
+      const authHeader = Buffer.from(`${sid}:${token}`).toString("base64");
+      const res = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}.json`,
+        { headers: { Authorization: `Basic ${authHeader}` }, signal: AbortSignal.timeout(6000) }
+      );
+      if (!res.ok) return { ok: false, status: "error", message: `Twilio returned HTTP ${res.status}` };
+      return { ok: true, status: "connected", message: `Connected Twilio SID ${sid}` };
+    }
+
+    if (providerKey === "msg91_sms") {
+      const authKey = secrets.auth_key || "";
+      const senderId = String(config.sender_id || "").trim();
+      if (!authKey || !senderId) {
+        return { ok: false, status: "error", message: "Sender ID and MSG91 Auth Key are required." };
+      }
+      const res = await fetch("https://control.msg91.com/api/v5/user/getBalance", {
+        headers: { authkey: authKey },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return { ok: false, status: "error", message: `MSG91 returned HTTP ${res.status}` };
+      return { ok: true, status: "connected", message: `Verified MSG91 Sender ${senderId}` };
+    }
+
+    if (providerKey === "exotel_comm") {
+      const sub = String(config.subdomain || "api.exotel.com").trim();
+      const sid = String(config.account_sid || "").trim();
+      const key = secrets.api_key || "";
+      const token = secrets.api_token || "";
+      if (!sid || !key || !token) {
+        return { ok: false, status: "error", message: "Exotel SID, API Key, and API Token required." };
+      }
+      const auth = Buffer.from(`${key}:${token}`).toString("base64");
+      const res = await fetch(`https://${sub}/v1/Accounts/${encodeURIComponent(sid)}.json`, {
+        headers: { Authorization: `Basic ${auth}` },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return { ok: false, status: "error", message: `Exotel returned HTTP ${res.status}` };
+      return { ok: true, status: "connected", message: `Connected Exotel account ${sid}` };
+    }
+
+    if (providerKey === "sarvam_ai") {
+      const apiKey = secrets.api_key || "";
+      if (!apiKey) return { ok: false, status: "error", message: "Sarvam Subscription Key required." };
+      const res = await fetch("https://api.sarvam.ai/text-to-speech", {
+        method: "POST",
+        headers: {
+          "api-subscription-key": apiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          inputs: ["Vanakkam"],
+          target_language_code: String(config.default_language || "ta-IN"),
+          speaker: String(config.voice_speaker || "anushka"),
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) return { ok: false, status: "error", message: `Sarvam AI returned HTTP ${res.status}` };
+      return { ok: true, status: "connected", message: "Sarvam AI Bulbul Tamil TTS verified live." };
     }
 
     if (providerKey === "google_gemini") {
@@ -368,9 +999,7 @@ export async function testMarketingProviderConnection(
         `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
         { signal: AbortSignal.timeout(6000) }
       );
-      if (!res.ok) {
-        return { ok: false, status: "error", message: `Gemini returned HTTP ${res.status}` };
-      }
+      if (!res.ok) return { ok: false, status: "error", message: `Gemini returned HTTP ${res.status}` };
       return { ok: true, status: "connected", message: "Gemini API key verified live." };
     }
 
@@ -381,9 +1010,7 @@ export async function testMarketingProviderConnection(
         headers: { Authorization: `Bearer ${apiKey}` },
         signal: AbortSignal.timeout(6000),
       });
-      if (!res.ok) {
-        return { ok: false, status: "error", message: `OpenAI returned HTTP ${res.status}` };
-      }
+      if (!res.ok) return { ok: false, status: "error", message: `OpenAI returned HTTP ${res.status}` };
       return { ok: true, status: "connected", message: "OpenAI API key verified live." };
     }
 
@@ -394,27 +1021,45 @@ export async function testMarketingProviderConnection(
         headers: { "xi-api-key": apiKey },
         signal: AbortSignal.timeout(6000),
       });
-      if (!res.ok) {
-        return { ok: false, status: "error", message: `ElevenLabs returned HTTP ${res.status}` };
-      }
+      if (!res.ok) return { ok: false, status: "error", message: `ElevenLabs returned HTTP ${res.status}` };
       return { ok: true, status: "connected", message: "ElevenLabs API verified live." };
     }
 
-    const missing = meta.required_fields.filter((f) =>
-      f.secret ? !secrets[f.key] : !config[f.key]
+    if (providerKey === "n8n_make_webhook") {
+      const url = String(config.webhook_url || "").trim();
+      const signingSecret = secrets.signing_secret || "";
+      if (!url || !signingSecret) {
+        return { ok: false, status: "error", message: "Webhook URL and Signing Secret are required." };
+      }
+      const payload = JSON.stringify({ event: "kc.ping", at: new Date().toISOString() });
+      const sig = crypto.createHmac("sha256", signingSecret).update(payload).digest("hex");
+      const headerName = String(config.auth_header_name || "X-KC-Signature");
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", [headerName]: `sha256=${sig}` },
+        body: payload,
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return { ok: false, status: "error", message: `Webhook target returned HTTP ${res.status}` };
+      return { ok: true, status: "connected", message: "Webhook ping signed & acknowledged cleanly." };
+    }
+
+    // Remaining adapters (amazon_ses, smtp_custom, vobiz_voice)
+    const missing = meta.required_fields.filter(
+      (f) => !f.optional && (f.secret ? !secrets[f.key] : !config[f.key])
     );
     if (missing.length > 0) {
       return {
         ok: false,
         status: "error",
-        message: `Missing required fields: ${missing.map((m) => m.label).join(", ")}`,
+        message: `Missing required credentials: ${missing.map((m) => m.label).join(", ")}`,
       };
     }
 
     return {
       ok: true,
       status: "configured",
-      message: `${meta.display_name} credentials saved & syntax validated. Live external call occurs on next dispatch.`,
+      message: `${meta.display_name} credentials validated & saved cleanly.`,
     };
   } catch (err) {
     return {

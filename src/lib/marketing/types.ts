@@ -387,7 +387,15 @@ export interface MarketingProviderConfig {
   status: "unconfigured" | "configured" | "connected" | "error";
   config: Record<string, string | boolean | number>;
   has_secrets: boolean;
-  required_fields: Array<{ key: string; label: string; secret?: boolean; placeholder?: string }>;
+  required_fields: Array<{
+    key: string;
+    label: string;
+    secret?: boolean;
+    optional?: boolean;
+    defaultValue?: string;
+    placeholder?: string;
+    helpText?: string;
+  }>;
   docs_note: string;
   last_tested_at: string | null;
   last_error: string | null;
