@@ -80,7 +80,7 @@ export function WhatsAppAutomationView({
       pushToast("WhatsApp template saved", {
         description: isConnected
           ? "Template queued for Meta Business approval."
-          : "Saved locally as pending Meta verification until WABA credentials are connected.",
+          : "Saved locally as pending verification until Meta API credentials are connected.",
         variant: "success",
       });
     } catch (err) {
@@ -104,14 +104,14 @@ export function WhatsAppAutomationView({
           <StatusPill
             status={waProvider?.status || "unconfigured"}
             label={
-              isConnected ? "Cloud API Connected" : "Awaiting WABA Verification"
+              isConnected ? "Cloud API Connected" : "Awaiting Meta API Verification"
             }
           />
         }
         actions={
           <Link href="/marketing/settings">
             <Button variant="secondary" size="md">
-              Configure WABA Keys
+              Configure Meta API
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Button>
           </Link>
@@ -132,7 +132,7 @@ export function WhatsAppAutomationView({
         <SurfaceCard padding="md">
           <div className="flex items-center gap-2.5">
             <MessageCircle className="h-4 w-4 text-accent" />
-            <p className="text-[13px] font-semibold text-ink">WABA & Number Status</p>
+            <p className="text-[13px] font-semibold text-ink">Meta API & Number Status</p>
           </div>
           <p className="mt-1.5 text-[12px] text-muted">
             {isConnected

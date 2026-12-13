@@ -16,12 +16,13 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
         key: "phone_number_id",
         label: "Phone Number ID",
         placeholder: "482910472819201",
-        helpText: "Found under Meta App Dashboard → WhatsApp → API Setup.",
+        helpText: "Found directly under Meta App Dashboard → WhatsApp → API Setup.",
       },
       {
-        key: "business_account_id",
-        label: "WABA (Business Account) ID",
-        placeholder: "918273645109283",
+        key: "app_id",
+        label: "Meta App ID",
+        placeholder: "123456789012345",
+        optional: true,
       },
       {
         key: "api_version",
@@ -39,7 +40,7 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
       },
       {
         key: "access_token",
-        label: "Permanent System User Access Token",
+        label: "Official Meta Access Token",
         secret: true,
         placeholder: "EAAG...",
       },
@@ -52,7 +53,7 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
       },
     ],
     docs_note:
-      "Meta Business Suite → System Users → Generate token with whatsapp_business_messaging & whatsapp_business_management scopes.",
+      "Connect directly via Official Meta Graph API using your Phone Number ID and Meta Access Token (no separate WABA connection needed).",
   },
   {
     provider_key: "instagram_graph",
