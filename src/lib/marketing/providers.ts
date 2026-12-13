@@ -272,6 +272,27 @@ export async function testMarketingProviderConnection(
   secrets: Record<string, string>
 ): Promise<{ ok: boolean; status: "connected" | "configured" | "error"; message: string }> {
   try {
+    const meta = MARKETING_PROVIDER_CATALOG.find((p) => p.provider_key === providerKey);
+    if (!meta) return { ok: false, status: "error", message: "Unknown provider key" };
+
+    if (config.connection_mode === "manual") {
+      const manualLabel = String(config.manual_account_label || "").trim();
+      const firstNonSecret = meta.required_fields.find((f) => !f.secret);
+      const primaryVal = firstNonSecret ? String(config[firstNonSecret.key] || "").trim() : "";
+      if (!manualLabel && !primaryVal) {
+        return {
+          ok: false,
+          status: "error",
+          message: `Enter a Manual Account / Sender Label or ${firstNonSecret?.label || "identifier"} for manual mode.`,
+        };
+      }
+      return {
+        ok: true,
+        status: "configured",
+        message: `${meta.display_name} active in Manual Mode (${manualLabel || primaryVal}). Manual configuration saved cleanly.`,
+      };
+    }
+
     if (providerKey === "whatsapp_cloud") {
       const phoneId = String(config.phone_number_id || "");
       const token = secrets.access_token || "";
@@ -378,9 +399,6 @@ export async function testMarketingProviderConnection(
       }
       return { ok: true, status: "connected", message: "ElevenLabs API verified live." };
     }
-
-    const meta = MARKETING_PROVIDER_CATALOG.find((p) => p.provider_key === providerKey);
-    if (!meta) return { ok: false, status: "error", message: "Unknown provider key" };
 
     const missing = meta.required_fields.filter((f) =>
       f.secret ? !secrets[f.key] : !config[f.key]

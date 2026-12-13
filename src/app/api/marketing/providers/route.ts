@@ -26,11 +26,18 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireApiSession(["team_lead"]);
+  const auth = await requireApiSession(["team_lead", "ecommerce_manager"]);
   if (!auth.ok) return auth.response;
 
   const body = await request.json().catch(() => null);
-  if (body && typeof body === "object" && "emergency_stop" in body) {
+  if (
+    body &&
+    typeof body === "object" &&
+    ("emergency_stop" in body ||
+      "daily_spend_limit_inr" in body ||
+      "attribution_window_days" in body ||
+      "branches" in body)
+  ) {
     const parsedCtrl = globalControlsSchema.safeParse(body);
     if (!parsedCtrl.success) {
       return jsonError(parsedCtrl.error.issues[0]?.message || "Invalid global controls", 400);

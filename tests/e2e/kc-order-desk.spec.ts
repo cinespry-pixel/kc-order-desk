@@ -402,10 +402,19 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
       .click();
     await expect(page.getByRole("button", { name: /Save Draft \(Requires Approval\)/i })).toBeVisible();
 
-    // Settings: Integration Doctor + Marketplace visible
+    // Settings: Integration Doctor + Marketplace + Governance Controls + Manual Option for any integration
     await page.goto("/marketing/settings");
     await expect(page.getByRole("heading", { name: "Integration Doctor" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Integration Marketplace" })).toBeVisible();
+    await page.getByRole("button", { name: "Save Governance Settings" }).click();
+    await expect(page.getByText(/Marketing governance settings saved/i)).toBeVisible();
+
+    await page.getByRole("button", { name: "Manual", exact: true }).first().click();
+    await page
+      .getByPlaceholder(/e\.g\. @k\.chinnaduraico/i)
+      .fill("KC Official Manual Desk");
+    await page.getByRole("button", { name: "Save & Verify" }).click();
+    await expect(page.getByText(/Active: KC Official Manual Desk/i)).toBeVisible();
 
     expect(errors).toEqual([]);
   });

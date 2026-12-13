@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { analyzeSmsText, redactSensitiveFields } from "@/lib/marketing/providers";
+import {
+  analyzeSmsText,
+  redactSensitiveFields,
+  testMarketingProviderConnection,
+} from "@/lib/marketing/providers";
 import { executeFlowRun } from "@/lib/marketing/flow-engine";
 import { runMarketingCopilotPrompt } from "@/lib/marketing/copilot";
 import type {
@@ -156,5 +160,26 @@ describe("Marketing OS Core Logic", () => {
     expect(res.usedTools.length).toBeGreaterThan(0);
     expect(res.suggestedDraft?.channel).toBe("whatsapp");
     expect(res.suggestedDraft?.title).toContain("Pongal");
+  });
+
+  it("validates manual configuration mode across any marketing integration without network secrets", async () => {
+    const okManual = await testMarketingProviderConnection(
+      "whatsapp_cloud",
+      {
+        connection_mode: "manual",
+        manual_account_label: "+919840010000 KC Showroom",
+      },
+      {}
+    );
+    expect(okManual.ok).toBe(true);
+    expect(okManual.status).toBe("configured");
+
+    const badManual = await testMarketingProviderConnection(
+      "instagram_graph",
+      { connection_mode: "manual", manual_account_label: "" },
+      {}
+    );
+    expect(badManual.ok).toBe(false);
+    expect(badManual.status).toBe("error");
   });
 });

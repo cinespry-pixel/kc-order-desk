@@ -536,16 +536,44 @@ export async function listMarketingProviders(
   } else {
     const admin = createSupabaseAdminClient();
     if (admin) {
-      const { data } = await admin.from("marketing_providers").select("*");
-      for (const row of data || []) {
-        const sec = (row.secrets_encrypted || {}) as Record<string, unknown>;
-        existingMap[row.provider_key] = {
-          status: row.status,
-          config: (row.config || {}) as Record<string, string | boolean | number>,
-          has_secrets: Object.values(sec).some(Boolean),
-          last_tested_at: row.last_tested_at || null,
-          last_error: row.last_error || null,
-        };
+      const { data, error } = await admin.from("marketing_providers").select("*");
+      if (!error && data) {
+        for (const row of data) {
+          const sec = (row.secrets_encrypted || {}) as Record<string, unknown>;
+          existingMap[row.provider_key] = {
+            status: row.status,
+            config: (row.config || {}) as Record<string, string | boolean | number>,
+            has_secrets: Object.values(sec).some(Boolean),
+            last_tested_at: row.last_tested_at || null,
+            last_error: row.last_error || null,
+          };
+        }
+      } else {
+        // Resilient fallback to application_settings if 0007_marketing_os.sql is not yet applied
+        const { data: fallbackRow } = await admin
+          .from("application_settings")
+          .select("value")
+          .eq("key", "marketing_providers_state")
+          .maybeSingle();
+        const fbMap = (fallbackRow?.value || {}) as Record<
+          string,
+          {
+            status?: "unconfigured" | "configured" | "connected" | "error";
+            config?: Record<string, string | boolean | number>;
+            secrets?: Record<string, string>;
+            last_tested_at?: string | null;
+            last_error?: string | null;
+          }
+        >;
+        for (const [k, v] of Object.entries(fbMap)) {
+          existingMap[k] = {
+            status: v.status || "configured",
+            config: v.config || {},
+            has_secrets: Object.values(v.secrets || {}).some(Boolean),
+            last_tested_at: v.last_tested_at || null,
+            last_error: v.last_error || null,
+          };
+        }
       }
     }
   }
@@ -600,13 +628,13 @@ export async function saveOrTestMarketingProvider(
     secrets: Record<string, string>;
   }
 ) {
-  if (session.user.role_id !== "team_lead") {
-    throw new Error("Only Team Lead can modify Marketing Integration credentials");
+  if (!["team_lead", "ecommerce_manager"].includes(session.user.role_id)) {
+    throw new Error("Only Team Lead or Ecommerce Manager can modify Marketing Integration credentials");
   }
   const meta = MARKETING_PROVIDER_CATALOG.find((p) => p.provider_key === input.provider_key);
   if (!meta) throw new Error("Unknown provider");
 
-  let nextConfig = input.config;
+  let nextConfig: Record<string, string | boolean | number> = input.config;
   let nextSecrets: Record<string, string> = {};
 
   if (session.isDevFixture) {
@@ -620,16 +648,32 @@ export async function saveOrTestMarketingProvider(
   } else {
     const admin = createSupabaseAdminClient();
     if (admin) {
-      const { data: prev } = await admin
+      const { data: prev, error: prevErr } = await admin
         .from("marketing_providers")
         .select("*")
         .eq("provider_key", input.provider_key)
         .maybeSingle();
-      nextConfig = {
-        ...((prev?.config as Record<string, string | boolean | number>) || {}),
-        ...input.config,
-      };
-      nextSecrets = { ...((prev?.secrets_encrypted as Record<string, string>) || {}) };
+
+      if (!prevErr) {
+        nextConfig = {
+          ...((prev?.config as Record<string, string | boolean | number>) || {}),
+          ...input.config,
+        };
+        nextSecrets = { ...((prev?.secrets_encrypted as Record<string, string>) || {}) };
+      } else {
+        const { data: fbRow } = await admin
+          .from("application_settings")
+          .select("value")
+          .eq("key", "marketing_providers_state")
+          .maybeSingle();
+        const fbMap = (fbRow?.value || {}) as Record<
+          string,
+          { config?: Record<string, string | boolean | number>; secrets?: Record<string, string> }
+        >;
+        const fbPrev = fbMap[input.provider_key];
+        nextConfig = { ...(fbPrev?.config || {}), ...input.config };
+        nextSecrets = { ...(fbPrev?.secrets || {}) };
+      }
       for (const [k, v] of Object.entries(input.secrets)) {
         if (v.trim()) nextSecrets[k] = v.trim();
       }
@@ -637,14 +681,19 @@ export async function saveOrTestMarketingProvider(
   }
 
   let status: "unconfigured" | "configured" | "connected" | "error" = "configured";
-  let lastTestedAt: string | null = null;
+  let lastTestedAt: string | null =
+    nextConfig.connection_mode === "manual" ? new Date().toISOString() : null;
   let lastError: string | null = null;
-  let message = `${meta.display_name} saved.`;
+  let message =
+    nextConfig.connection_mode === "manual"
+      ? `${meta.display_name} saved in Manual Configuration mode.`
+      : `${meta.display_name} saved.`;
 
   if (input.action === "disconnect") {
     status = "unconfigured";
     nextConfig = {};
     nextSecrets = {};
+    lastTestedAt = null;
     message = `${meta.display_name} disconnected.`;
   } else if (input.action === "test") {
     const res = await testMarketingProviderConnection(input.provider_key, nextConfig, nextSecrets);
@@ -667,7 +716,7 @@ export async function saveOrTestMarketingProvider(
   } else {
     const admin = createSupabaseAdminClient();
     if (admin) {
-      await admin.from("marketing_providers").upsert({
+      const { error: upsertErr } = await admin.from("marketing_providers").upsert({
         provider_key: input.provider_key,
         category: meta.category,
         display_name: meta.display_name,
@@ -678,6 +727,27 @@ export async function saveOrTestMarketingProvider(
         last_error: lastError,
         updated_by: session.user.id,
       });
+      if (upsertErr) {
+        const { data: fbRow } = await admin
+          .from("application_settings")
+          .select("value")
+          .eq("key", "marketing_providers_state")
+          .maybeSingle();
+        const fbMap = { ...((fbRow?.value as Record<string, unknown>) || {}) };
+        fbMap[input.provider_key] = {
+          status,
+          config: nextConfig,
+          secrets: nextSecrets,
+          last_tested_at: lastTestedAt,
+          last_error: lastError,
+        };
+        const { error: fbErr } = await admin.from("application_settings").upsert({
+          key: "marketing_providers_state",
+          value: fbMap,
+          updated_by: session.user.id,
+        });
+        if (fbErr) throw new Error(fbErr.message);
+      }
     }
   }
 
@@ -696,7 +766,8 @@ export async function saveOrTestMarketingProvider(
   });
 
   const providers = await listMarketingProviders(session);
-  return { providers, message, ok: status !== "error" };
+  const provider = providers.find((p) => p.provider_key === input.provider_key) || null;
+  return { providers, provider, message, ok: status !== "error" };
 }
 
 export async function listMarketingTemplates(
