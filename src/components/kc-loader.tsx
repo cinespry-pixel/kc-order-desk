@@ -31,18 +31,21 @@ export function KcLoaderScreen({
         initial={{ opacity: 0, scale: 0.96, y: 6 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="flex w-full max-w-[290px] flex-col items-center rounded-[18px] border border-rule bg-surface px-8 py-7 shadow-elevated"
+        className="flex w-full max-w-[300px] flex-col items-center rounded-[18px] border border-rule bg-surface px-8 py-7 shadow-elevated"
       >
-        <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-accent text-accent-ink shadow-sm animate-kc-seal">
-          <span className="text-[16px] font-bold tracking-tight">KC</span>
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/kc-logo.png"
+          alt="KC Workspace Logo"
+          className="h-14 w-14 rounded-full border border-rule-strong object-contain shadow-sm animate-kc-seal"
+        />
 
         <div className="mt-4 text-center">
-          <div className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
-            KC Order Desk
+          <div className="text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
+            KC Workspace
           </div>
           <div className="mt-0.5 text-[12px] text-muted">
-            K. Chinnadurai &amp; Co.
+            by Siva Keerthivasan
           </div>
         </div>
 

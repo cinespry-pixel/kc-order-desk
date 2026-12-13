@@ -26,7 +26,6 @@ import {
   LogOut,
   Menu,
   MessageCircle,
-  MessageSquare,
   Monitor,
   Moon,
   PackageX,
@@ -38,7 +37,6 @@ import {
   Settings,
   Sliders,
   Smartphone,
-  Store,
   Sun,
   Timer,
   User,
@@ -55,10 +53,42 @@ import { ROLE_LABELS } from "@/lib/rbac";
 import { getIstTimeHHMM } from "@/lib/timezone";
 import type { AttendanceSession, Order, Profile, ThemePreference, UserRole } from "@/lib/types";
 
+function ShopifyBrandIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M15.8 5.2c-.1-.5-.5-.8-.9-.8h-.8c-.3-1.4-1.3-2.4-2.6-2.4-1.2 0-2.2.8-2.6 2-.6.1-1.1.2-1.4.3-.4.1-.4.3-.5.8-.1.3-1.3 10-1.3 10L16 17l3.2-.8s-3.3-10.5-3.4-11Z"
+        fill="#95BF47"
+      />
+      <path
+        d="M14.9 4.4h-.8c-.3-1.4-1.3-2.4-2.6-2.4v15l4.5-.9L15.8 5.2c-.1-.5-.5-.8-.9-.8Z"
+        fill="#5E8E3E"
+      />
+      <path
+        d="M11.6 7.8c-.9 0-1.6.6-1.6 1.5 0 .8.6 1.2 1.3 1.5.5.2.7.4.7.7 0 .3-.3.6-.8.6-.6 0-1.1-.3-1.1-.3l-.3 1s.5.3 1.3.3c1 0 1.7-.5 1.7-1.5 0-.8-.5-1.2-1.3-1.5-.5-.2-.8-.3-.8-.7 0-.3.3-.5.7-.5.5 0 .9.2.9.2l.3-.9s-.4-.4-1-.4Z"
+        fill="#FFFFFF"
+      />
+    </svg>
+  );
+}
+
+function WhatsAppBrandIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5" fill="#25D366" />
+      <path
+        d="M9.4 7.8c-.2-.4-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.3.3-1 1-1 2.3s1 2.6 1.1 2.8c.2.2 1.9 3 4.7 4.1 2.3.9 2.8.7 3.3.7.5-.1 1.6-.6 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.1-.2-.2-.5-.3-.3-.1-1.6-.8-1.8-.9-.2-.1-.4-.1-.6.1-.2.3-.7.9-.8 1-.2.2-.3.2-.6.1-.3-.1-1.1-.4-2.2-1.4-.8-.7-1.4-1.6-1.5-1.9-.2-.3 0-.4.1-.6.1-.1.3-.3.4-.5.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.8-1.9Z"
+        fill="#FFFFFF"
+      />
+    </svg>
+  );
+}
+
 interface NavItem {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
+  iconTileClass: string;
   category: "order_desk" | "team_hub";
   roles: UserRole[];
   countKey?: keyof ShellNavCounts;
@@ -76,12 +106,27 @@ const ALL_TEAM: UserRole[] = [
 ];
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Overview", href: "/", icon: LayoutDashboard, category: "order_desk", roles: ALL_OPS },
-  { label: "My Workspace", href: "/workspace", icon: Briefcase, category: "order_desk", roles: ALL_OPS },
+  {
+    label: "Overview",
+    href: "/",
+    icon: LayoutDashboard,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "order_desk",
+    roles: ALL_OPS,
+  },
+  {
+    label: "My Workspace",
+    href: "/workspace",
+    icon: Briefcase,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "order_desk",
+    roles: ALL_OPS,
+  },
   {
     label: "All Orders",
     href: "/orders",
     icon: ListOrdered,
+    iconTileClass: "bg-steel-soft text-steel",
     category: "order_desk",
     roles: ALL_OPS,
     countKey: "pendingOrders",
@@ -91,16 +136,25 @@ const NAV_ITEMS: NavItem[] = [
     label: "Unfulfilled",
     href: "/orders/unfulfilled",
     icon: PackageX,
+    iconTileClass: "bg-amber-soft text-amber",
     category: "order_desk",
     roles: ALL_OPS,
     countKey: "unfulfilledOrders",
     tone: "amber",
   },
-  { label: "Payment Pending", href: "/orders/payment-pending", icon: CreditCard, category: "order_desk", roles: ALL_OPS },
+  {
+    label: "Payment Pending",
+    href: "/orders/payment-pending",
+    icon: CreditCard,
+    iconTileClass: "bg-amber-soft text-amber",
+    category: "order_desk",
+    roles: ALL_OPS,
+  },
   {
     label: "Overdue",
     href: "/orders/overdue",
     icon: Clock,
+    iconTileClass: "bg-crimson-soft text-crimson",
     category: "order_desk",
     roles: ALL_OPS,
     countKey: "overdueOrders",
@@ -110,42 +164,129 @@ const NAV_ITEMS: NavItem[] = [
     label: "On Hold",
     href: "/orders/on-hold",
     icon: PauseCircle,
+    iconTileClass: "bg-panel text-muted",
     category: "order_desk",
     roles: ALL_OPS,
     countKey: "onHoldOrders",
     tone: "neutral",
   },
-  { label: "Reports & Analytics", href: "/reports", icon: BarChart3, category: "order_desk", roles: ALL_MGMT },
-  { label: "Shopify Integration", href: "/integrations/shopify", icon: Store, category: "order_desk", roles: ALL_MGMT },
-  { label: "WhatsApp Integration", href: "/integrations/whatsapp", icon: MessageSquare, category: "order_desk", roles: ALL_MGMT },
-  { label: "App & Store Builder", href: "/app-studio", icon: Smartphone, category: "order_desk", roles: ALL_MGMT },
+  {
+    label: "Reports & Analytics",
+    href: "/reports",
+    icon: BarChart3,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "order_desk",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "Shopify Integration",
+    href: "/integrations/shopify",
+    icon: ShopifyBrandIcon,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "order_desk",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "WhatsApp Integration",
+    href: "/integrations/whatsapp",
+    icon: WhatsAppBrandIcon,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "order_desk",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "App & Store Builder",
+    href: "/app-studio",
+    icon: Smartphone,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "order_desk",
+    roles: ALL_MGMT,
+  },
 
   {
     label: "Tasks & Updates",
     href: "/tasks",
     icon: ClipboardCheck,
+    iconTileClass: "bg-steel-soft text-steel",
     category: "team_hub",
     roles: ALL_TEAM,
     countKey: "pendingTasks",
     tone: "neutral",
   },
-  { label: "Content Studio", href: "/content", icon: Film, category: "team_hub", roles: ALL_TEAM },
-  { label: "Attendance & Shifts", href: "/attendance", icon: Timer, category: "team_hub", roles: ALL_TEAM },
-  { label: "Team Chat", href: "/chat", icon: MessageCircle, category: "team_hub", roles: ALL_TEAM },
-  { label: "Team Directory", href: "/team", icon: Users, category: "team_hub", roles: ALL_MGMT },
+  {
+    label: "Content Studio",
+    href: "/content",
+    icon: Film,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "team_hub",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "Attendance & Shifts",
+    href: "/attendance",
+    icon: Timer,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "team_hub",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "Team Chat",
+    href: "/chat",
+    icon: MessageCircle,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "team_hub",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "Team Directory",
+    href: "/team",
+    icon: Users,
+    iconTileClass: "bg-steel-soft text-steel",
+    category: "team_hub",
+    roles: ALL_MGMT,
+  },
   {
     label: "Notifications",
     href: "/notifications",
     icon: Bell,
+    iconTileClass: "bg-amber-soft text-amber",
     category: "team_hub",
     roles: ALL_OPS,
     countKey: "notifications",
     tone: "accent",
   },
-  { label: "Activity Logs", href: "/activity", icon: Activity, category: "team_hub", roles: ALL_MGMT },
-  { label: "Automation", href: "/settings/automation", icon: Sliders, category: "team_hub", roles: ALL_MGMT },
-  { label: "General Settings", href: "/settings", icon: Settings, category: "team_hub", roles: ALL_MGMT },
-  { label: "User Profile", href: "/profile", icon: User, category: "team_hub", roles: ALL_TEAM },
+  {
+    label: "Activity Logs",
+    href: "/activity",
+    icon: Activity,
+    iconTileClass: "bg-panel text-muted",
+    category: "team_hub",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "Automation",
+    href: "/settings/automation",
+    icon: Sliders,
+    iconTileClass: "bg-steel-soft text-steel",
+    category: "team_hub",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "General Settings",
+    href: "/settings",
+    icon: Settings,
+    iconTileClass: "bg-panel text-muted",
+    category: "team_hub",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "User Profile",
+    href: "/profile",
+    icon: User,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "team_hub",
+    roles: ALL_TEAM,
+  },
 ];
 
 const DEFAULT_COUNTS: ShellNavCounts = {
@@ -513,8 +654,12 @@ export function AppShell({
                         />
                       )}
                       <span className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1 justify-center md:justify-start">
-                        <span className="relative shrink-0">
-                          <Icon className="h-[17px] w-[17px]" />
+                        <span
+                          className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] transition-colors ${
+                            active ? "bg-surface shadow-sm" : item.iconTileClass
+                          }`}
+                        >
+                          <Icon className="h-[15px] w-[15px]" />
                           {collapsed && countVal > 0 && (
                             <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent ring-2 ring-surface" />
                           )}
@@ -803,10 +948,14 @@ export function AppShell({
             </div>
           </header>
 
-          <main className="min-w-0 flex-1 pb-24 md:pb-8">
+          <main className="flex min-w-0 flex-1 flex-col justify-between pb-24 md:pb-4">
             <div className="mx-auto w-full max-w-[1640px] px-4 py-5 sm:px-6 lg:px-8">
               {children}
             </div>
+            <footer className="mt-8 border-t border-rule bg-surface/60 px-4 py-3 text-center text-[11.5px] text-muted sm:px-6 lg:px-8">
+              © {new Date().getFullYear()} KC Workspace · All rights reserved by{" "}
+              <span className="font-medium text-ink">Siva Keerthivasan &amp; KC IT Team</span>
+            </footer>
           </main>
         </div>
 
@@ -894,7 +1043,13 @@ export function AppShell({
                                 : "border-rule bg-canvas text-ink"
                             }`}
                           >
-                            <Icon className="h-4 w-4 shrink-0" />
+                            <span
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] ${
+                                active ? "bg-surface shadow-sm" : item.iconTileClass
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                            </span>
                             <span className="truncate">{item.label}</span>
                           </Link>
                         );
@@ -920,7 +1075,13 @@ export function AppShell({
                               : "border-rule bg-canvas text-ink"
                           }`}
                         >
-                          <Icon className="h-4 w-4 shrink-0" />
+                          <span
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] ${
+                              active ? "bg-surface shadow-sm" : item.iconTileClass
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </span>
                           <span className="truncate">{item.label}</span>
                         </Link>
                       );

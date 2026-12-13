@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "KC Order Desk — Admin Software",
-    short_name: "KC Admin",
+    name: "KC Workspace by Siva Keerthivasan",
+    short_name: "KC Workspace",
     description:
-      "Internal ecommerce operations, team hub, live storefront studio, and order management desk.",
+      "Internal ecommerce operations, team hub, live storefront studio, and order management desk by Siva Keerthivasan & KC IT Team.",
     start_url: "/",
     display: "standalone",
     background_color: "#0d0e11",

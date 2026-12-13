@@ -48,6 +48,10 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.click('button[type="submit"]');
 
     await expect(page).toHaveURL("/");
+    await expect(page.getByText("KC Workspace").first()).toBeVisible();
+    await expect(page.getByText("by Siva Keerthivasan").first()).toBeVisible();
+    await expect(page.getByText(/Siva Keerthivasan & KC IT Team/i).first()).toBeVisible();
+    await expect(page.locator('img[alt="KC Logo"]').first()).toBeVisible();
     await expect(page.getByText("Fulfillment & Dispatch Overview")).toBeVisible();
     await expect(page.getByText("Total Order Value")).toBeVisible();
     await expect(page.getByText("Average Order Value")).toBeVisible();
@@ -115,6 +119,10 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.fill('input[name="password"]', "KcDesk!2026");
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL("/");
+    await expect(page.getByText("KC Workspace").first()).toBeVisible();
+    await expect(page.getByText("by Siva Keerthivasan").first()).toBeVisible();
+    await expect(page.getByText(/Siva Keerthivasan & KC IT Team/i).first()).toBeVisible();
+    await expect(page.locator('img[alt="KC Logo"]').first()).toBeVisible();
     await expect(page.getByText("Fulfillment & Dispatch Overview")).toBeVisible();
     await expect(page.getByText("Total Order Value")).toBeVisible();
     await expect(page.getByText("Average Order Value")).toBeVisible();

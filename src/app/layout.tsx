@@ -9,9 +9,9 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { ToastProvider } from "@/components/toast-provider";
 
 export const metadata: Metadata = {
-  title: "KC Order Desk — K. Chinnadurai & Co.",
+  title: "KC Workspace by Siva Keerthivasan — K. Chinnadurai & Co.",
   description:
-    "Modern ecommerce operations, creative studio, team chat, Shopify sync, and WhatsApp reporting platform for K. Chinnadurai & Co.",
+    "Modern ecommerce operations, creative studio, team chat, Shopify sync, and WhatsApp reporting platform by Siva Keerthivasan & KC IT Team.",
 };
 
 const themeInitScript = `

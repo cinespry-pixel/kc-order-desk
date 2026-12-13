@@ -97,10 +97,10 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
                 Authorized Workspace
               </span>
               <h1 className="mt-4 text-[22px] font-semibold tracking-[-0.02em] text-ink">
-                K. Chinnadurai &amp; Co. Operations
+                KC Workspace by Siva Keerthivasan
               </h1>
               <p className="mt-2.5 text-[13px] leading-relaxed text-muted">
-                Unified Shopify order fulfillment, shared staff processing, WhatsApp Cloud reports, creative production, and team communication.
+                Unified Shopify order fulfillment, shared staff processing, WhatsApp Cloud reports, creative production, and team communication for K. Chinnadurai &amp; Co.
               </p>
             </div>
 
@@ -133,7 +133,7 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
                 {resetMode ? "Password Recovery" : "Team Sign In"}
               </p>
               <h2 className="mt-1 text-[19px] font-semibold tracking-[-0.015em] text-ink">
-                {resetMode ? "Reset your password" : "Sign in to KC Order Desk"}
+                {resetMode ? "Reset your password" : "Sign in to KC Workspace"}
               </h2>
             </div>
 
@@ -233,8 +233,9 @@ export function LoginForm({ isDevFixture }: { isDevFixture: boolean }) {
         </motion.div>
       </main>
 
-      <footer className="border-t border-rule bg-surface px-4 py-3 text-center text-[11px] text-muted">
-        K. Chinnadurai &amp; Co. · Private Internal Platform · Account Provisioning Controlled by Team Lead
+      <footer className="border-t border-rule bg-surface px-4 py-3 text-center text-[11.5px] text-muted">
+        © {new Date().getFullYear()} KC Workspace · All rights reserved by{" "}
+        <span className="font-medium text-ink">Siva Keerthivasan &amp; KC IT Team</span>
       </footer>
     </div>
   );
