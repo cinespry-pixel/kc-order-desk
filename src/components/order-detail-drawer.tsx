@@ -8,6 +8,7 @@ import {
   ExternalLink,
   MessageSquarePlus,
   Package,
+  Trash2,
   Truck,
   Users,
   X,
@@ -81,6 +82,8 @@ export function OrderDetailDrawer({
   const [trackingUrl, setTrackingUrl] = useState("");
   const [dispatchConfirmed, setDispatchConfirmed] = useState(false);
   const [fulfilling, setFulfilling] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   async function loadDetail(id: string) {
     setLoading(true);
@@ -111,6 +114,7 @@ export function OrderDetailDrawer({
 
   useEffect(() => {
     if (open && orderId) {
+      setConfirmDeleteOpen(false);
       loadDetail(orderId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -205,6 +209,29 @@ export function OrderDetailDrawer({
       });
     } finally {
       setFulfilling(false);
+    }
+  }
+
+  async function handleDeleteOrder() {
+    if (!order) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/orders/${order.id}`, { method: "DELETE" });
+      const data = (await res.json()) as { order_number?: string; error?: string };
+      if (!res.ok) throw new Error(data.error || "Delete failed");
+      pushToast(`Deleted order ${data.order_number || order.shopify_order_number}`, {
+        variant: "info",
+      });
+      setConfirmDeleteOpen(false);
+      onOpenChange(false);
+      onOrderUpdated();
+    } catch (err) {
+      pushToast("Could not delete order", {
+        description: err instanceof Error ? err.message : undefined,
+        variant: "error",
+      });
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -597,6 +624,51 @@ export function OrderDetailDrawer({
                     ))}
                   </div>
                 </div>
+
+                {/* Team Lead Order Removal */}
+                {userRole === "team_lead" && (
+                  <div className="rounded-[14px] border border-crimson/25 bg-crimson-soft/45 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[13px] font-semibold text-crimson">
+                          Delete Order Record
+                        </div>
+                        <p className="mt-0.5 text-[12px] text-muted">
+                          Permanently remove {order.shopify_order_number} and its local logs from KC Order Desk.
+                        </p>
+                      </div>
+                      {!confirmDeleteOpen ? (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => setConfirmDeleteOpen(true)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete Order</span>
+                        </Button>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={deleting}
+                            onClick={() => setConfirmDeleteOpen(false)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={deleting}
+                            onClick={handleDeleteOrder}
+                          >
+                            {deleting ? "Deleting…" : "Confirm Permanent Delete"}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>

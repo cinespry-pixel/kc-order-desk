@@ -328,6 +328,70 @@ export async function getOrderDetailForSession(
   };
 }
 
+export async function deleteOrderForSession(
+  session: SessionContext,
+  orderId: string
+): Promise<{ deleted: true; order_number: string }> {
+  if (session.user.role_id !== "team_lead") {
+    throw new Error("Only Team Lead can permanently delete an order");
+  }
+
+  if (session.isDevFixture) {
+    const { readDevState, writeDevState, newUuid } = await getDevLib();
+    const state = readDevState();
+    const target = state.orders.find(
+      (o) => o.id === orderId || o.shopify_order_number.toLowerCase() === orderId.toLowerCase()
+    );
+    if (!target) throw new Error("Order not found");
+
+    state.orders = state.orders.filter((o) => o.id !== target.id);
+    state.statusHistory = state.statusHistory.filter((h) => h.order_id !== target.id);
+    state.internalNotes = state.internalNotes.filter((n) => n.order_id !== target.id);
+    state.auditLogs.unshift({
+      id: newUuid(),
+      actor_id: session.user.id,
+      actor_name: session.user.full_name,
+      action: "order_deleted",
+      entity_type: "orders",
+      entity_id: target.id,
+      metadata: {
+        shopify_order_number: target.shopify_order_number,
+        customer_name: target.customer_name,
+      },
+      created_at: new Date().toISOString(),
+    });
+    writeDevState(state);
+    return { deleted: true, order_number: target.shopify_order_number };
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) throw new Error("Supabase Admin client not configured");
+
+  const { data: existing } = await admin
+    .from("orders")
+    .select("id, shopify_order_number, customer_name")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (!existing) throw new Error("Order not found");
+
+  const { error } = await admin.from("orders").delete().eq("id", existing.id);
+  if (error) throw new Error(error.message);
+
+  await admin.from("audit_logs").insert({
+    actor_id: session.user.id,
+    action: "order_deleted",
+    entity_type: "orders",
+    entity_id: existing.id,
+    metadata: {
+      shopify_order_number: existing.shopify_order_number,
+      customer_name: existing.customer_name,
+    },
+  });
+
+  return { deleted: true, order_number: existing.shopify_order_number };
+}
+
 export async function getDashboardDataForSession(
   session: SessionContext,
   options: { dateFrom?: string; dateTo?: string } = {}

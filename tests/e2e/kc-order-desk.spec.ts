@@ -266,6 +266,13 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
       "true"
     );
 
+    // Verify Team Lead can delete an order cleanly from OrderDetailDrawer
+    await page.getByText("Arjun Ramesh").first().click();
+    await expect(page.getByRole("button", { name: "Delete Order" })).toBeVisible();
+    await page.getByRole("button", { name: "Delete Order" }).click();
+    await page.getByRole("button", { name: "Confirm Permanent Delete" }).click();
+    await expect(page.getByText("No matching orders")).toBeVisible();
+
     // Verify MD read-only enforcement & ReadOnlyBanner
     await page.goto("/profile");
     const logoutBtn = page.getByRole("button", { name: "Sign out" });
