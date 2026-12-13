@@ -152,21 +152,57 @@ function buildDeterministicProjectReply(
   prompt: string,
   snap: Awaited<ReturnType<typeof buildFullProjectSnapshot>>
 ): string {
-  const q = prompt.toLowerCase();
+  const raw = prompt.trim();
+  const q = raw.toLowerCase();
+  const firstName = snap.viewer.name.split(/\s+/)[0] || "there";
   const o = snap.orders_and_reports;
   const revLine =
     "total_order_value_inr" in o
       ? `• Total Order Value: ${formatInr(Number(o.total_order_value_inr || 0))} (Avg Order Value: ${formatInr(Number(o.average_order_value_inr || 0))})`
       : "";
 
+  // 1. Natural ChatGPT-style greetings & casual chat
+  if (/^(hi+|hello+|hey+|hlo+|hai+|yo+|hola|gm|good\s*(morning|afternoon|evening|night)|vanakkam|வணக்கம்)[!.,\s?]*$/i.test(raw)) {
+    const isTamil = /vanakkam|வணக்கம்/i.test(raw);
+    if (isTamil) {
+      return `வணக்கம் ${firstName}! நலமா இருக்கீங்களா? KC Workspace-ல இன்னைக்கு உங்களுக்கு என்ன உதவி வேணும் — Shopify orders, reports, team tasks, அல்லது Marketing setup பத்தி எது வேணாலும் கேட்கலாம்!`;
+    }
+    return `Hi ${firstName}! Nice to chat with you. How can I help you today? Feel free to talk normally or ask me anything about KC Workspace — whether it's live Shopify orders, today's business reports, team workflows, or marketing setup.`;
+  }
+
+  if (/^(how are you|how r u|hw r u|how's it going|what'?s up|sup)[?!.\s]*$/i.test(raw)) {
+    return `I'm doing great, ${firstName}, thanks for asking! Always ready to help you run K. Chinnadurai & Co. smoothly. What's on your mind right now?`;
+  }
+
+  if (/^(thanks|thank you|thx|ty|ok|okay|cool|great|nice|super|awesome|bye|see you|good night)[!.,\s]*$/i.test(raw)) {
+    if (/bye|see you|good night/i.test(raw)) {
+      return `Take care, ${firstName}! Whenever you need live reports or project help in KC Workspace, I'm right here.`;
+    }
+    return `You're welcome, ${firstName}! Let me know whenever you want to check orders, reports, or anything else in our project.`;
+  }
+
+  if (/who are you|what is your name|about (our |the )?project|tell me about kc|what is kc workspace|what can you do|help me understand/i.test(q)) {
+    return [
+      `I'm **KC Live AI**, the built-in assistant for **KC Workspace by Siva Keerthivasan** (K. Chinnadurai & Co.'s ecommerce and operations platform).`,
+      "",
+      `Think of our project as one connected operating system for K. Chinnadurai & Co.:`,
+      `• **Order Desk & Shopify Live Sync:** Automatically syncs orders from Shopify & our live customer storefront (\`/shop\`), tracks fulfillment steps (\`Processing → Packing → Ready to Dispatch → Completed\`), and monitors overdue or held orders collectively across **Sasi, Nithiya, and Kumutha**.`,
+      `• **Leadership & Creative Team:** **Siva Keerthivasan** oversees business analytics as Managing Director, **Deepak** leads operations, **Kanish** manages ecommerce, **Sori Muthu** handles video editing, and **Sakthi** runs shoots — complete with Tasks, Content Studio, Attendance Clock-In/Out, and Team Chat.`,
+      `• **Marketing Tools OS:** Manages WhatsApp Cloud API, Instagram Auto DM, Social Studio, Email/SMS DLT, AI Voice, Customer CRM, and Revenue Reports.`,
+      "",
+      `Right now we have **${o.total_orders} orders** tracked (${o.unfulfilled_orders} unfulfilled). Would you like me to break down today's full report or help with any specific page?`,
+    ].join("\n");
+  }
+
   if (q.includes("which ai") || q.includes("best") || q.includes("free")) {
     return [
-      "Best & Free AI Models for KC Workspace Live Chat:",
-      "1. **Google Gemini 2.5 Flash (Recommended #1 — FREE Tier):** Get a free key at aistudio.google.com (no credit card needed). Supports 1M context tokens, fast report analysis, and fluent English, Tamil & Tanglish.",
-      "2. **Groq Cloud Llama 3.3 70B (Best FREE Backup):** Get a free key at console.groq.com for sub-second responses.",
-      "3. **Built-in Real-Data Engine (Always Free & Active):** Runs directly on your live Supabase/Order Desk records even when no external AI key is saved.",
+      "For running live conversational AI cleanly like ChatGPT in KC Workspace, here are the top free options:",
       "",
-      "To enable Gemini or Groq live LLM replies right now, open **Marketing Tools → Settings** and add your free API key under **Google Gemini AI** or **Groq Cloud Free AI**.",
+      "1. **Google Gemini 2.5 Flash (Recommended #1 — Free Tier):** You can generate a free API key at **aistudio.google.com** without a credit card. It handles natural conversation, English/Tamil/Tanglish, and large workspace reports fast.",
+      "2. **Groq Cloud Llama 3.3 70B (Free Backup):** Free key at **console.groq.com** with super-fast responses.",
+      "3. **Built-in Engine (Active Right Now):** Works anytime with zero keys for direct greetings, project Q&A, and exact live numbers.",
+      "",
+      "To turn on full ChatGPT-level Gemini replies anytime, paste your free key right above under **Connect Free or Paid AI API Key** and click **Save & Verify Key**!",
     ].join("\n");
   }
 
@@ -180,10 +216,10 @@ function buildDeterministicProjectReply(
       .map((b) => `  - ${b.bucket}: ${b.count}`)
       .join("\n");
     return [
-      `Order Bottleneck & Aging Analysis (${snap.business_date_ist} IST):`,
+      `Here is the live bottleneck & aging breakdown for ${snap.business_date_ist} (IST):`,
       `• Unfulfilled Orders: ${o.unfulfilled_orders} | Overdue (>48h): ${o.overdue_orders} | On Hold: ${o.on_hold_orders} | Payment Pending: ${o.payment_pending_orders}`,
-      reasons ? `• On-Hold Reason Breakdown:\n${reasons}` : "• On-Hold Reason Breakdown: No held orders with reasons logged.",
-      buckets ? `• Aging Buckets:\n${buckets}` : "",
+      reasons ? `• On-Hold Reasons:\n${reasons}` : "• On-Hold Reasons: None logged right now.",
+      buckets ? `• Order Aging:\n${buckets}` : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -197,37 +233,50 @@ function buildDeterministicProjectReply(
       )
       .join("\n");
     return [
-      `Team Operations & Creative Studio Snapshot (${snap.team_and_creative.team_members_count} members):`,
+      `Here is how the team (${snap.team_and_creative.team_members_count} members) is progressing:`,
       staffLines ? `• Order Processing Team:\n${staffLines}` : "• No staff metrics logged yet.",
-      `• Creative & Ops Tasks: ${snap.team_and_creative.open_tasks_count} open of ${snap.team_and_creative.tasks_total} total`,
+      `• Creative & Ops Tasks: ${snap.team_and_creative.open_tasks_count} open out of ${snap.team_and_creative.tasks_total} total`,
       `• Content Studio Ideas: ${snap.team_and_creative.content_ideas_count}`,
     ].join("\n");
   }
 
   if (q.includes("marketing") || q.includes("campaign") || q.includes("roi") || q.includes("inbox")) {
     return [
-      `Marketing OS Telemetry:`,
-      `• CRM Contacts: ${snap.marketing_os.total_contacts} | Conversations: ${snap.marketing_os.total_conversations} (${snap.marketing_os.pending_customer_replies} awaiting reply)`,
+      `Here is the current Marketing OS snapshot:`,
+      `• CRM Contacts: ${snap.marketing_os.total_contacts} | Inbox Conversations: ${snap.marketing_os.total_conversations} (${snap.marketing_os.pending_customer_replies} awaiting reply)`,
       `• Active Campaigns: ${snap.marketing_os.active_campaigns} | Messages Sent: ${snap.marketing_os.messages_sent}`,
-      `• Active Integrations: ${
+      `• Connected Providers: ${
         snap.marketing_os.connected_providers.length > 0
           ? snap.marketing_os.connected_providers.join(", ")
-          : "None configured yet (visit Marketing Settings to enable API or Manual Mode)"
+          : "None verified yet — you can set up API or Manual mode inside Marketing Settings."
       }`,
     ].join("\n");
   }
 
+  if (
+    /report|summary|status|overview|dashboard|order|revenue|sales|metric|analytic|shopify|whatsapp|number|today/i.test(
+      q
+    )
+  ) {
+    return [
+      `KC Workspace Executive & Full Project Report (${snap.business_date_ist} IST):`,
+      `• Orders: ${o.total_orders} total (${o.active_orders} active, ${o.cancelled_orders} cancelled)`,
+      revLine,
+      `• Fulfillment Today: ${o.fulfilled_today} Shopify fulfilled · ${o.completed_today_internal} internally completed (${o.daily_completion_pct}% completion)`,
+      `• Workload & Risks: ${o.unfulfilled_orders} unfulfilled · ${o.overdue_orders} overdue · ${o.on_hold_orders} on hold · ${o.payment_pending_orders} payment pending`,
+      `• Team & Content: ${snap.team_and_creative.open_tasks_count} open tasks · ${snap.team_and_creative.content_ideas_count} content ideas`,
+      `• Integrations: Shopify ${o.shopify_connected ? "Connected" : "Not Connected"} · WhatsApp ${o.whatsapp_connected ? "Connected" : "Dry Run / Config Pending"} · Marketing Providers Active: ${snap.marketing_os.connected_providers.length}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  // Natural conversational fallback for any other normal chat message when no Gemini/Groq key is saved yet
   return [
-    `KC Workspace Executive & Full Project Report (${snap.business_date_ist} IST):`,
-    `• Orders: ${o.total_orders} total (${o.active_orders} active, ${o.cancelled_orders} cancelled)`,
-    revLine,
-    `• Fulfillment Today: ${o.fulfilled_today} Shopify fulfilled · ${o.completed_today_internal} internally completed (${o.daily_completion_pct}% completion)`,
-    `• Workload & Risks: ${o.unfulfilled_orders} unfulfilled · ${o.overdue_orders} overdue · ${o.on_hold_orders} on hold · ${o.payment_pending_orders} payment pending`,
-    `• Team & Content: ${snap.team_and_creative.open_tasks_count} open tasks · ${snap.team_and_creative.content_ideas_count} content ideas`,
-    `• Integrations: Shopify ${o.shopify_connected ? "Connected" : "Not Connected"} · WhatsApp ${o.whatsapp_connected ? "Connected" : "Dry Run / Config Pending"} · Marketing Providers Active: ${snap.marketing_os.connected_providers.length}`,
-  ]
-    .filter(Boolean)
-    .join("\n");
+    `I hear you, ${firstName}! Right now I'm running on the offline KC Built-in Engine, so I know everything about K. Chinnadurai & Co. — orders (${o.total_orders} total, ${o.unfulfilled_orders} unfulfilled), reports, team workflows, Shopify/WhatsApp integrations, and Marketing OS.`,
+    "",
+    `For open ChatGPT-style conversations on any topic at all, paste a free **Google Gemini** or **Groq** API key above on this page (takes ~30 seconds, zero cost)! In the meantime, ask me anything about KC Workspace or say "give me today's report".`,
+  ].join("\n");
 }
 
 export async function runLiveProjectAiChat(
@@ -260,7 +309,9 @@ export async function runLiveProjectAiChat(
 
   const systemPrompt = [
     training.brand_persona,
-    "Analyze ONLY the verified live project & full report telemetry provided below. Never invent numbers, percentages, orders, or API results not present in the snapshot.",
+    "Speak naturally, warmly, and conversationally like ChatGPT! When the user says 'hi', 'hello', 'vanakkam', 'how are you', or makes casual conversation, respond warmly and naturally in short normal sentences — do NOT dump raw dashboard numbers unless they ask for project data, reports, orders, or metrics.",
+    "You deeply understand the entire KC Workspace project (K. Chinnadurai & Co.) and can explain features, workflows, team structure, and troubleshooting normally in plain conversational language.",
+    "Whenever quoting actual business metrics, orders, revenue, or statuses, cite ONLY the verified live snapshot JSON below and never invent numbers.",
     `Report focus priority: ${training.report_focus}.`,
     langHint,
     params.currentPath ? `User is currently viewing route: ${params.currentPath}` : "",
@@ -308,7 +359,7 @@ export async function runLiveProjectAiChat(
               body: JSON.stringify({
                 systemInstruction: { parts: [{ text: systemPrompt }] },
                 contents,
-                generationConfig: { temperature: 0.25, maxOutputTokens: 900 },
+                generationConfig: { temperature: 0.45, maxOutputTokens: 900 },
               }),
               signal: AbortSignal.timeout(12000),
             }
@@ -346,7 +397,7 @@ export async function runLiveProjectAiChat(
             body: JSON.stringify({
               model: keys.groqModel,
               messages,
-              temperature: 0.25,
+              temperature: 0.45,
               max_tokens: 900,
             }),
             signal: AbortSignal.timeout(12000),
@@ -384,7 +435,7 @@ export async function runLiveProjectAiChat(
             body: JSON.stringify({
               model: keys.openaiModel,
               messages,
-              temperature: 0.25,
+              temperature: 0.45,
               max_tokens: 900,
             }),
             signal: AbortSignal.timeout(12000),

@@ -420,10 +420,12 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     // Global Live AI Analyst Drawer (available across full workspace & reports)
     await page.getByRole("button", { name: "Open Live AI Analyst" }).click();
     await expect(page.getByText("KC Live AI Analyst")).toBeVisible();
-    await page
-      .getByRole("button", { name: /Give me a full project & fulfillment health report/i })
-      .click();
-    await expect(page.getByText(/KC Workspace Executive & Full Project Report/i)).toBeVisible();
+    await page.getByPlaceholder(/Ask anything about orders, reports/i).fill("hi");
+    await page.getByRole("button", { name: "Send question to KC Live AI" }).click();
+    await expect(page.getByText(/Nice to chat with you/i)).toBeVisible();
+    await page.getByPlaceholder(/Ask anything about orders, reports/i).fill("Tell me about our project");
+    await page.getByRole("button", { name: "Send question to KC Live AI" }).click();
+    await expect(page.getByText(/Order Desk & Shopify Live Sync/i)).toBeVisible();
     await page
       .getByPlaceholder(/Ask anything about orders, reports/i)
       .fill("Which AI is best and free?");

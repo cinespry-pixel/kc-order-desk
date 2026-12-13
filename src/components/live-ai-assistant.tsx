@@ -24,10 +24,10 @@ interface ChatTurn {
 }
 
 const QUICK_PROMPTS = [
+  "Hi! Tell me about our KC Workspace project",
   "Give me a full project & fulfillment health report",
   "Why are orders overdue, unfulfilled, or on hold?",
   "Analyze staff productivity, creative tasks & content studio",
-  "Analyze marketing ROI, inbox pending & integrations",
   "Which AI model is best and free for KC Live AI?",
 ];
 
