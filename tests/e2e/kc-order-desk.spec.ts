@@ -83,7 +83,7 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
 
       for (const vp of VIEWPORTS) {
         await page.setViewportSize(vp);
-        for (const route of ["/", "/orders", "/workspace", "/reports"]) {
+        for (const route of ["/", "/orders", "/workspace", "/reports", "/marketing", "/marketing/inbox"]) {
           await page.goto(route);
           const overflow = await page.evaluate(() => {
             return document.documentElement.scrollWidth > window.innerWidth + 1;
@@ -320,5 +320,93 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     // Verify unauthenticated request fails
     const unauthRes = await request.get("/api/orders");
     expect(unauthRes.status()).toBe(401);
+    const unauthMktRes = await request.get("/api/marketing/overview");
+    expect(unauthMktRes.status()).toBe(401);
+  });
+
+  test("verifies all 15 Marketing Tools OS pages, simulator, IG debugger, journeys, CRM & copilot", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+
+    await page.goto("/login");
+    await page.fill('input[name="email"]', "lead@kchinnadurai.in");
+    await page.fill('input[name="password"]', "KcDesk!2026");
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL("/");
+
+    const MARKETING_PAGES = [
+      "/marketing",
+      "/marketing/inbox",
+      "/marketing/whatsapp",
+      "/marketing/instagram",
+      "/marketing/social",
+      "/marketing/email",
+      "/marketing/sms",
+      "/marketing/voice",
+      "/marketing/campaigns",
+      "/marketing/journeys",
+      "/marketing/audience",
+      "/marketing/copilot",
+      "/marketing/reports",
+      "/marketing/logs",
+      "/marketing/settings",
+    ];
+
+    for (const route of MARKETING_PAGES) {
+      const res = await page.goto(route);
+      expect(res?.status(), `HTTP status for ${route}`).toBeLessThan(400);
+      await expect(page.locator("main")).toBeVisible();
+    }
+
+    // Audience CRM: add contact + verify CSV export endpoint
+    await page.goto("/marketing/audience");
+    await page.getByRole("button", { name: /Add Contact/i }).click();
+    await page.locator('form input').first().fill("Kavitha Natarajan");
+    await page.getByPlaceholder("+919840010000").fill("+919840099887");
+    await page.getByRole("button", { name: "Save Contact" }).click();
+    await expect(page.getByText("Kavitha Natarajan")).toBeVisible();
+
+    const crmCsv = await page.request.get("/api/marketing/contacts?format=csv");
+    expect(crmCsv.status()).toBe(200);
+    expect(await crmCsv.text()).toContain("Kavitha Natarajan");
+
+    // Campaign Manager: apply Pongal preset + Simulate + Save Draft
+    await page.goto("/marketing/campaigns");
+    await page.getByRole("button", { name: "Pongal Silk Heritage" }).click();
+    await page.getByRole("button", { name: "Simulate" }).click();
+    await expect(page.getByText("Eligible Audience")).toBeVisible();
+    await page.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page.getByText("Pongal Silk Heritage").first()).toBeVisible();
+
+    // Instagram Auto DM: create rule + run Event Debugger trace
+    await page.goto("/marketing/instagram");
+    await page.getByPlaceholder("Reel Price & Link Auto DM").fill("Silk Price DM Rule");
+    await page.getByRole("button", { name: "Save Rule" }).click();
+    await expect(page.getByText("Silk Price DM Rule")).toBeVisible();
+    await page.getByRole("button", { name: "Run Event Trace" }).click();
+    await expect(page.getByText("@priya_chennai").first()).toBeVisible();
+
+    // Journey Builder: save flow + Dry Run step-by-step trace
+    await page.goto("/marketing/journeys");
+    await page.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page.getByText(/Abandoned Checkout Recovery/).first()).toBeVisible();
+    await page.getByRole("button", { name: "Dry Run Flow" }).click();
+    await expect(page.getByText("Dry Run").first()).toBeVisible();
+
+    // Copilot: query & receive real grounded response
+    await page.goto("/marketing/copilot");
+    await page
+      .getByRole("button", { name: /Create a Pongal campaign for repeat customers/i })
+      .click();
+    await expect(page.getByRole("button", { name: /Save Draft \(Requires Approval\)/i })).toBeVisible();
+
+    // Settings: Integration Doctor + Marketplace visible
+    await page.goto("/marketing/settings");
+    await expect(page.getByRole("heading", { name: "Integration Doctor" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Integration Marketplace" })).toBeVisible();
+
+    expect(errors).toEqual([]);
   });
 });

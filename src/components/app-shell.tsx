@@ -11,7 +11,9 @@ import {
   Activity,
   BarChart3,
   Bell,
+  Bot,
   Briefcase,
+  CalendarRange,
   Check,
   CheckSquare,
   ChevronDown,
@@ -21,26 +23,37 @@ import {
   Command,
   CreditCard,
   Film,
+  Inbox,
+  Instagram,
   LayoutDashboard,
   ListOrdered,
   LogOut,
+  Mail,
+  Megaphone,
   Menu,
   MessageCircle,
+  MessageSquareText,
   Monitor,
   Moon,
   PackageX,
   PanelLeftClose,
   PanelLeftOpen,
   PauseCircle,
+  PhoneCall,
+  Plug,
+  Radar,
   RefreshCw,
+  ScrollText,
   Search,
   Settings,
   Sliders,
   Smartphone,
   Sun,
   Timer,
+  TrendingUp,
   User,
   Users,
+  Workflow,
   X,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
@@ -89,7 +102,7 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   iconTileClass: string;
-  category: "order_desk" | "team_hub";
+  category: "order_desk" | "marketing_tools" | "team_hub";
   roles: UserRole[];
   countKey?: keyof ShellNavCounts;
   tone?: "accent" | "crimson" | "amber" | "neutral";
@@ -287,6 +300,128 @@ const NAV_ITEMS: NavItem[] = [
     category: "team_hub",
     roles: ALL_TEAM,
   },
+
+  // Marketing Tools — Omnichannel Marketing OS
+  {
+    label: "Marketing Overview",
+    href: "/marketing",
+    icon: Radar,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "marketing_tools",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "Unified Inbox",
+    href: "/marketing/inbox",
+    icon: Inbox,
+    iconTileClass: "bg-steel-soft text-steel",
+    category: "marketing_tools",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "WhatsApp Automation",
+    href: "/marketing/whatsapp",
+    icon: WhatsAppBrandIcon,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "marketing_tools",
+    roles: ALL_OPS,
+  },
+  {
+    label: "Instagram Auto DM",
+    href: "/marketing/instagram",
+    icon: Instagram,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "marketing_tools",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "Social Media Studio",
+    href: "/marketing/social",
+    icon: CalendarRange,
+    iconTileClass: "bg-amber-soft text-amber",
+    category: "marketing_tools",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "Email Marketing",
+    href: "/marketing/email",
+    icon: Mail,
+    iconTileClass: "bg-steel-soft text-steel",
+    category: "marketing_tools",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "SMS Marketing",
+    href: "/marketing/sms",
+    icon: MessageSquareText,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "marketing_tools",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "AI Voice Calling",
+    href: "/marketing/voice",
+    icon: PhoneCall,
+    iconTileClass: "bg-crimson-soft text-crimson",
+    category: "marketing_tools",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "Campaign Manager",
+    href: "/marketing/campaigns",
+    icon: Megaphone,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "marketing_tools",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "Journey Builder",
+    href: "/marketing/journeys",
+    icon: Workflow,
+    iconTileClass: "bg-steel-soft text-steel",
+    category: "marketing_tools",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "Audience & CRM",
+    href: "/marketing/audience",
+    icon: Users,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "marketing_tools",
+    roles: ALL_OPS,
+  },
+  {
+    label: "AI Marketing Copilot",
+    href: "/marketing/copilot",
+    icon: Bot,
+    iconTileClass: "bg-accent-soft text-accent",
+    category: "marketing_tools",
+    roles: ALL_TEAM,
+  },
+  {
+    label: "Marketing Reports",
+    href: "/marketing/reports",
+    icon: TrendingUp,
+    iconTileClass: "bg-emerald-soft text-emerald",
+    category: "marketing_tools",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "Activity & API Logs",
+    href: "/marketing/logs",
+    icon: ScrollText,
+    iconTileClass: "bg-panel text-muted",
+    category: "marketing_tools",
+    roles: ALL_MGMT,
+  },
+  {
+    label: "Marketing Settings",
+    href: "/marketing/settings",
+    icon: Plug,
+    iconTileClass: "bg-steel-soft text-steel",
+    category: "marketing_tools",
+    roles: ALL_MGMT,
+  },
 ];
 
 const DEFAULT_COUNTS: ShellNavCounts = {
@@ -315,6 +450,7 @@ export function AppShell({
   const { pushToast } = useToast();
   const [collapsed, setCollapsed] = useState(false);
   const [orderDeskOpen, setOrderDeskOpen] = useState(true);
+  const [marketingOpen, setMarketingOpen] = useState(true);
   const [teamHubOpen, setTeamHubOpen] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -366,6 +502,11 @@ export function AppShell({
 
   const orderDeskItems = useMemo(
     () => visibleNav.filter((i) => i.category === "order_desk"),
+    [visibleNav]
+  );
+
+  const marketingItems = useMemo(
+    () => visibleNav.filter((i) => i.category === "marketing_tools"),
     [visibleNav]
   );
 
@@ -742,6 +883,12 @@ export function AppShell({
               () => setOrderDeskOpen((v) => !v)
             )}
             {renderCategory(
+              "Marketing Tools",
+              marketingItems,
+              marketingOpen,
+              () => setMarketingOpen((v) => !v)
+            )}
+            {renderCategory(
               "Team & Creative",
               teamHubItems,
               teamHubOpen,
@@ -1030,6 +1177,41 @@ export function AppShell({
                     <div className="mb-2 text-[11px] font-semibold text-muted">Order Desk</div>
                     <div className="grid grid-cols-2 gap-2">
                       {orderDeskItems.map((item) => {
+                        const Icon = item.icon;
+                        const active = pathname === item.href;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setMobileSheetOpen(false)}
+                            className={`flex items-center gap-2 rounded-[10px] border px-3 py-2.5 text-[12px] font-medium ${
+                              active
+                                ? "border-accent/30 bg-accent-soft text-accent"
+                                : "border-rule bg-canvas text-ink"
+                            }`}
+                          >
+                            <span
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] ${
+                                active ? "bg-surface shadow-sm" : item.iconTileClass
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {marketingItems.length > 0 && (
+                  <div>
+                    <div className="mb-2 text-[11px] font-semibold text-muted">
+                      Marketing Tools
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {marketingItems.map((item) => {
                         const Icon = item.icon;
                         const active = pathname === item.href;
                         return (

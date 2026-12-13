@@ -83,6 +83,43 @@ export interface DevFixtureState {
   };
   customerAppConfig?: CustomerAppConfig;
   shopifyCatalogCache?: StorefrontProduct[];
+  marketing?: {
+    contacts: Array<Record<string, unknown>>;
+    segments: Array<Record<string, unknown>>;
+    conversations: Array<Record<string, unknown>>;
+    messages: Array<Record<string, unknown>>;
+    templates: Array<Record<string, unknown>>;
+    campaigns: Array<Record<string, unknown>>;
+    instagramRules: Array<Record<string, unknown>>;
+    instagramLogs: Array<Record<string, unknown>>;
+    flows: Array<Record<string, unknown>>;
+    flowRuns: Array<Record<string, unknown>>;
+    socialPosts: Array<Record<string, unknown>>;
+    voiceAgents: Array<Record<string, unknown>>;
+    voiceCalls: Array<Record<string, unknown>>;
+    providers: Record<
+      string,
+      {
+        status: "unconfigured" | "configured" | "connected" | "error";
+        config: Record<string, string | boolean | number>;
+        secrets: Record<string, string>;
+        last_tested_at: string | null;
+        last_error: string | null;
+      }
+    >;
+    apiLogs: Array<Record<string, unknown>>;
+    controls: {
+      emergency_stop: boolean;
+      sandbox_mode: boolean;
+      require_campaign_approval: boolean;
+      daily_spend_limit_inr: number;
+      default_frequency_cap_hours: number;
+      quiet_hours_start: string;
+      quiet_hours_end: string;
+      attribution_window_days: number;
+      branches: string[];
+    };
+  };
 }
 
 const STATE_FILE = path.join(os.tmpdir(), "kc-order-desk-dev-state-v4.json");
@@ -700,6 +737,34 @@ function buildInitialDevState(): DevFixtureState {
       curated_products: [],
     },
     shopifyCatalogCache: [],
+    marketing: {
+      contacts: [],
+      segments: [],
+      conversations: [],
+      messages: [],
+      templates: [],
+      campaigns: [],
+      instagramRules: [],
+      instagramLogs: [],
+      flows: [],
+      flowRuns: [],
+      socialPosts: [],
+      voiceAgents: [],
+      voiceCalls: [],
+      providers: {},
+      apiLogs: [],
+      controls: {
+        emergency_stop: false,
+        sandbox_mode: true,
+        require_campaign_approval: true,
+        daily_spend_limit_inr: 15000,
+        default_frequency_cap_hours: 24,
+        quiet_hours_start: "21:00",
+        quiet_hours_end: "09:00",
+        attribution_window_days: 7,
+        branches: ["Main Flagship", "T. Nagar Silk Showroom", "Madurai Heritage", "Online Shopify"],
+      },
+    },
   };
 }
 
