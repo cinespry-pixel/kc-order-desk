@@ -800,6 +800,28 @@ export async function getStoredAiProviderSecrets(session: SessionContext): Promi
     } else {
       const admin = createSupabaseAdminClient();
       if (admin) {
+        const { data: fbRow } = await admin
+          .from("application_settings")
+          .select("value")
+          .eq("key", "marketing_providers_state")
+          .maybeSingle();
+        const fbMap = (fbRow?.value || {}) as Record<
+          string,
+          { config?: Record<string, string>; secrets?: Record<string, string> }
+        >;
+        if (fbMap.google_gemini?.secrets?.api_key)
+          geminiKey = fbMap.google_gemini.secrets.api_key;
+        if (fbMap.google_gemini?.config?.model)
+          geminiModel = String(fbMap.google_gemini.config.model);
+        if (fbMap.groq_ai?.secrets?.api_key)
+          groqKey = fbMap.groq_ai.secrets.api_key;
+        if (fbMap.groq_ai?.config?.model)
+          groqModel = String(fbMap.groq_ai.config.model);
+        if (fbMap.openai_ai?.secrets?.api_key)
+          openaiKey = fbMap.openai_ai.secrets.api_key;
+        if (fbMap.openai_ai?.config?.model)
+          openaiModel = String(fbMap.openai_ai.config.model);
+
         const { data, error } = await admin
           .from("marketing_providers")
           .select("provider_key, config, secrets_encrypted")
@@ -819,28 +841,6 @@ export async function getStoredAiProviderSecrets(session: SessionContext): Promi
               if (cfg.model) openaiModel = cfg.model;
             }
           }
-        } else {
-          const { data: fbRow } = await admin
-            .from("application_settings")
-            .select("value")
-            .eq("key", "marketing_providers_state")
-            .maybeSingle();
-          const fbMap = (fbRow?.value || {}) as Record<
-            string,
-            { config?: Record<string, string>; secrets?: Record<string, string> }
-          >;
-          if (fbMap.google_gemini?.secrets?.api_key)
-            geminiKey = fbMap.google_gemini.secrets.api_key;
-          if (fbMap.google_gemini?.config?.model)
-            geminiModel = String(fbMap.google_gemini.config.model);
-          if (fbMap.groq_ai?.secrets?.api_key)
-            groqKey = fbMap.groq_ai.secrets.api_key;
-          if (fbMap.groq_ai?.config?.model)
-            groqModel = String(fbMap.groq_ai.config.model);
-          if (fbMap.openai_ai?.secrets?.api_key)
-            openaiKey = fbMap.openai_ai.secrets.api_key;
-          if (fbMap.openai_ai?.config?.model)
-            openaiModel = String(fbMap.openai_ai.config.model);
         }
       }
     }

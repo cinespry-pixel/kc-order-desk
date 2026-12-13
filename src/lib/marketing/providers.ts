@@ -1023,7 +1023,21 @@ export async function testMarketingProviderConnection(
         { signal: AbortSignal.timeout(6000) }
       );
       if (!res.ok) return { ok: false, status: "error", message: `Gemini returned HTTP ${res.status}` };
-      return { ok: true, status: "connected", message: "Gemini API key verified live." };
+      const data = (await res.json().catch(() => ({}))) as {
+        models?: Array<{ name: string; supportedGenerationMethods?: string[] }>;
+      };
+      const usable = (data.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+        .map((m) => m.name.replace(/^models\//, ""));
+      const requested = String(config.model || "gemini-2.5-flash").replace(/^models\//, "");
+      const activeModel = usable.includes(requested)
+        ? requested
+        : usable.find((m) => /2\.5-flash|2\.0-flash|1\.5-flash/.test(m)) || requested;
+      return {
+        ok: true,
+        status: "connected",
+        message: `Google Gemini verified live (${activeModel}, ${usable.length} models ready).`,
+      };
     }
 
     if (providerKey === "groq_ai") {

@@ -70,15 +70,29 @@ export function AiStudioView({
   const [docs, setDocs] = useState<KnowledgeDocumentRecord[]>(initialDocs);
   const [usageLogs, setUsageLogs] = useState<AiUsageLogRecord[]>(initialUsageLogs);
   const [groqModels, setGroqModels] = useState<GroqModelOption[]>([]);
+  const [geminiModels, setGeminiModels] = useState<GroqModelOption[]>([]);
   const [fetchingModels, setFetchingModels] = useState(false);
 
-  // API Key Setup (Groq Primary + Gemini / OpenAI optional)
+  // API Key Setup (Google Gemini / Groq Primary + Optional Fallbacks)
+  const initialSelected = (() => {
+    const gem = initialAiProviders.find((p) => p.provider_key === "google_gemini");
+    const groq = initialAiProviders.find((p) => p.provider_key === "groq_ai");
+    if (
+      initialProfile.preferred_provider === "google_gemini" ||
+      ((gem?.status === "connected" || gem?.has_secrets) && !groq?.has_secrets)
+    ) {
+      return "google_gemini" as const;
+    }
+    return "groq_ai" as const;
+  })();
   const [selectedProvider, setSelectedProvider] = useState<
     "groq_ai" | "google_gemini" | "openai_ai"
-  >("groq_ai");
+  >(initialSelected);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [modelInput, setModelInput] = useState("llama-3.3-70b-versatile");
+  const [modelInput, setModelInput] = useState(
+    initialSelected === "google_gemini" ? "gemini-2.5-flash" : "llama-3.3-70b-versatile"
+  );
   const [savingKey, setSavingKey] = useState(false);
 
   // Knowledge Base Ingestion
@@ -144,11 +158,12 @@ export function AiStudioView({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to save AI key");
       if (Array.isArray(json.aiProviders)) setAiProviders(json.aiProviders);
+      if (json.profile) setProfile(json.profile);
       setApiKeyInput("");
       pushToast(json.message || "AI key saved & verified", {
         variant: json.ok === false ? "error" : "success",
       });
-      if (selectedProvider === "groq_ai" && json.ok) void refreshGroqModels();
+      if (json.ok) void refreshModels();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : "Failed", { variant: "error" });
     } finally {
@@ -156,20 +171,37 @@ export function AiStudioView({
     }
   }
 
-  async function refreshGroqModels() {
+  async function refreshModels() {
     setFetchingModels(true);
     try {
       const res = await fetch("/api/ai/models");
       const json = await res.json();
       if (res.ok) {
-        setGroqModels(json.groq?.models || []);
+        const gqList: GroqModelOption[] = json.groq?.models || [];
+        const gemList: GroqModelOption[] = json.gemini?.models || [];
+        setGroqModels(gqList);
+        setGeminiModels(gemList);
         if (json.usage_logs) setUsageLogs(json.usage_logs);
-        if (!json.groq?.connected && json.groq?.error) {
-          pushToast(json.groq.error, { variant: "info" });
-        } else {
-          pushToast(`Loaded ${(json.groq?.models || []).length} live Groq models`, {
+
+        if (json.gemini?.connected && json.groq?.connected) {
+          pushToast(`Loaded ${gemList.length} Gemini + ${gqList.length} Groq models`, {
             variant: "success",
           });
+        } else if (json.gemini?.connected) {
+          pushToast(`Loaded ${gemList.length} live Google Gemini models`, {
+            variant: "success",
+          });
+        } else if (json.groq?.connected) {
+          pushToast(`Loaded ${gqList.length} live Groq models`, {
+            variant: "success",
+          });
+        } else {
+          pushToast(
+            json.gemini?.configured
+              ? json.gemini?.error || "Check your Gemini API key"
+              : json.groq?.error || "Connect a Gemini or Groq API key above first.",
+            { variant: "info" }
+          );
         }
       }
     } finally {
@@ -341,9 +373,9 @@ export function AiStudioView({
       <ReadOnlyBanner userRole={userRole} />
 
       <PageHeader
-        eyebrow="AI & Intelligence · Groq Primary, RAG Knowledge Base, Personality & Usage Telemetry"
+        eyebrow="AI & Intelligence · Gemini & Groq Cloud, RAG Knowledge Base, Personality & Telemetry"
         title="AI API Keys & Training Studio"
-        description="Configure Groq AI (primary engine), upload searchable company SOPs/PDFs/URLs (RAG), train KC business rules, and monitor token usage."
+        description="Connect Google Gemini or Groq Cloud AI, upload searchable company SOPs/PDFs/URLs (RAG), train KC business rules, and monitor token usage."
         actions={
           <Link href="/ai">
             <Button variant="primary" size="md">
@@ -380,24 +412,24 @@ export function AiStudioView({
         <div className="space-y-4">
           <SurfaceCard padding="none">
             <SectionHeader
-              title="Paste AI API Key (Groq Primary + Optional Fallbacks)"
-              subtitle="Groq Cloud AI runs as our primary tool-calling & streaming engine; paid fallbacks stay strictly OFF unless enabled by Admin."
+              title="Paste AI API Key (Google Gemini / Groq Free Tiers + Paid Opt-In)"
+              subtitle="Use Google Gemini or Groq Cloud AI with all 38 KC live tools; paid OpenAI stays strictly OFF unless enabled by Admin."
             />
             <div className="space-y-4 p-5">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 {(
                   [
                     {
-                      key: "groq_ai",
-                      title: "Groq Cloud AI (Primary Free)",
-                      badge: "Primary Engine · Free Tier",
-                      hint: "Free key at console.groq.com · Supports live tool calling",
-                    },
-                    {
                       key: "google_gemini",
                       title: "Google Gemini 2.5 Flash",
-                      badge: "Optional Free Fallback",
-                      hint: "Free key at aistudio.google.com",
+                      badge: "Free Tier · Natural & Multimodal",
+                      hint: "Free key at aistudio.google.com · Works with KC tools & Tamil/Tanglish",
+                    },
+                    {
+                      key: "groq_ai",
+                      title: "Groq Cloud AI (Llama 3.3)",
+                      badge: "Free Tier · Tool Calling",
+                      hint: "Free key at console.groq.com · Fast streaming & native tool calling",
                     },
                     {
                       key: "openai_ai",
@@ -498,21 +530,21 @@ export function AiStudioView({
             </div>
           </SurfaceCard>
 
-          {/* Groq Model Routing & Fallback Governance */}
+          {/* AI Engine Routing & Fallback Governance */}
           <SurfaceCard padding="none">
             <SectionHeader
-              title="Groq Model Routing & Admin Feature Toggles"
-              subtitle="Fetch live Groq models, set fast vs tool-calling routing, and guard paid fallbacks"
+              title="AI Engine Routing & Admin Feature Toggles"
+              subtitle="Choose your primary AI provider (Google Gemini or Groq), inspect live models, and guard paid fallbacks"
               action={
                 <div className="flex gap-2">
                   <Button
                     variant="secondary"
                     size="sm"
                     disabled={fetchingModels}
-                    onClick={refreshGroqModels}
+                    onClick={refreshModels}
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${fetchingModels ? "animate-spin" : ""}`} />
-                    Fetch Live Groq Models
+                    Fetch Live Models
                   </Button>
                   {canManage && (
                     <Button
@@ -529,10 +561,32 @@ export function AiStudioView({
               }
             />
             <div className="space-y-4 p-5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label className="text-[12px] font-medium text-muted">
-                    Fast Conversational Model
+                    Primary AI Provider
+                  </label>
+                  <select
+                    disabled={!canManage}
+                    value={profile.preferred_provider}
+                    onChange={(e) =>
+                      setProfile((p) => ({
+                        ...p,
+                        preferred_provider: e.target.value as KcAiTrainingProfile["preferred_provider"],
+                      }))
+                    }
+                    className="mt-1 h-9 w-full rounded-[9px] border border-rule bg-panel/60 px-2.5 text-[12.5px] text-ink"
+                  >
+                    <option value="google_gemini">Google Gemini (Primary)</option>
+                    <option value="auto">Auto (Connected Free Key)</option>
+                    <option value="groq_ai">Groq Cloud AI (Primary)</option>
+                    <option value="openai_ai">OpenAI (Paid Opt-In)</option>
+                    <option value="builtin">Built-in Telemetry Only</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[12px] font-medium text-muted">
+                    Groq Fast Model (if Groq used)
                   </label>
                   <input
                     disabled={!canManage}
@@ -545,7 +599,7 @@ export function AiStudioView({
                 </div>
                 <div>
                   <label className="text-[12px] font-medium text-muted">
-                    Reasoning &amp; Tool-Calling Model
+                    Groq Reasoning Model (if Groq used)
                   </label>
                   <input
                     disabled={!canManage}
@@ -574,6 +628,27 @@ export function AiStudioView({
                   />
                 </div>
               </div>
+
+              {geminiModels.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 rounded-[10px] border border-rule bg-panel/30 p-3">
+                  <span className="mr-2 text-[11.5px] font-semibold text-emerald">
+                    Live Gemini Models:
+                  </span>
+                  {geminiModels.slice(0, 10).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedProvider("google_gemini");
+                        setModelInput(m.id);
+                      }}
+                      className="rounded-[6px] border border-rule bg-surface px-2 py-0.5 font-mono text-[11px] text-ink hover:border-accent"
+                    >
+                      {m.id}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {groqModels.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 rounded-[10px] border border-rule bg-panel/30 p-3">

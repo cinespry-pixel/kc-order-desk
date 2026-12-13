@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireApiSession } from "@/lib/api-helpers";
-import { fetchAvailableGroqModels } from "@/lib/ai/groq-engine";
+import {
+  fetchAvailableGeminiModels,
+  fetchAvailableGroqModels,
+} from "@/lib/ai/groq-engine";
 import { listAiUsageLogs } from "@/lib/ai/memory-store";
 import { getStoredAiProviderSecrets } from "@/lib/marketing/store";
 
@@ -13,9 +16,14 @@ export async function GET() {
       listAiUsageLogs(auth.session),
     ]);
 
-    const groqCheck = keys.groqKey
-      ? await fetchAvailableGroqModels(keys.groqKey)
-      : { ok: false, models: [], error: "Groq API key not configured yet." };
+    const [groqCheck, geminiCheck] = await Promise.all([
+      keys.groqKey
+        ? fetchAvailableGroqModels(keys.groqKey)
+        : Promise.resolve({ ok: false, models: [], error: "Groq API key not set." }),
+      keys.geminiKey
+        ? fetchAvailableGeminiModels(keys.geminiKey)
+        : Promise.resolve({ ok: false, models: [], error: "Gemini API key not set." }),
+    ]);
 
     const totalRequests = usageLogs.length;
     const totalTokensIn = usageLogs.reduce((s, u) => s + (u.tokens_in || 0), 0);
@@ -36,6 +44,13 @@ export async function GET() {
         connected: groqCheck.ok,
         error: groqCheck.error,
         models: groqCheck.models,
+      },
+      gemini: {
+        configured: Boolean(keys.geminiKey),
+        connected: geminiCheck.ok,
+        error: geminiCheck.error,
+        models: geminiCheck.models,
+        selected_model: keys.geminiModel,
       },
       fallback_configured: {
         gemini: Boolean(keys.geminiKey),

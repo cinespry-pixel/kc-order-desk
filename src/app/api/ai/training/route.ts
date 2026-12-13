@@ -114,17 +114,25 @@ export async function POST(request: Request) {
         secrets: { api_key: data.api_key },
       });
 
-      const currentProfile = await getAiTrainingProfile(auth.session);
-      if (saveRes.ok && currentProfile.preferred_provider === "builtin") {
-        await saveAiTrainingProfile(auth.session, {
-          ...currentProfile,
+      let updatedProfile = await getAiTrainingProfile(auth.session);
+      if (
+        saveRes.ok &&
+        (data.provider_key === "google_gemini" || data.provider_key === "groq_ai") &&
+        (updatedProfile.preferred_provider === "builtin" ||
+          updatedProfile.preferred_provider === "auto")
+      ) {
+        updatedProfile = await saveAiTrainingProfile(auth.session, {
+          ...updatedProfile,
           preferred_provider: data.provider_key,
+          allow_gemini_fallback:
+            data.provider_key === "google_gemini" ? true : updatedProfile.allow_gemini_fallback,
         });
       }
 
       return NextResponse.json({
         ok: saveRes.ok,
         message: saveRes.message,
+        profile: updatedProfile,
         aiProviders: saveRes.providers.filter((p) => p.category === "ai"),
       });
     }

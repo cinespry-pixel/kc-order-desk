@@ -76,7 +76,7 @@ export function LiveAiAssistant({
   const [activity, setActivity] = useState<string | null>(null);
   const [streamingReply, setStreamingReply] = useState("");
   const [activeEngine, setActiveEngine] = useState<string>(
-    "Groq AI Primary + 38 Live Workspace Tools"
+    "KC Live AI · Gemini & Groq + 38 Live Tools"
   );
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);

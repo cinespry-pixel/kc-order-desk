@@ -6,6 +6,7 @@ import {
   createOrGetConversation,
   getUserAiPreferences,
   listAiUsageLogs,
+  listConversationMessages,
   listUserMemories,
   recordAiUsageLog,
 } from "@/lib/ai/memory-store";
@@ -121,6 +122,65 @@ export async function fetchAvailableGroqModels(apiKey: string): Promise<{
       ok: false,
       models: [],
       error: err instanceof Error ? err.message : "Failed to reach api.groq.com",
+    };
+  }
+}
+
+export async function fetchAvailableGeminiModels(apiKey: string): Promise<{
+  ok: boolean;
+  models: GroqModelOption[];
+  error?: string;
+}> {
+  if (!apiKey) {
+    return {
+      ok: false,
+      models: [],
+      error: "Google Gemini API key not configured.",
+    };
+  }
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { signal: AbortSignal.timeout(7000) }
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      models?: Array<{
+        name: string;
+        displayName?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+      error?: { message?: string };
+    };
+    if (!res.ok || !Array.isArray(json.models)) {
+      return {
+        ok: false,
+        models: [],
+        error: json.error?.message || `Gemini API returned HTTP ${res.status}`,
+      };
+    }
+    const models = json.models
+      .filter(
+        (m) =>
+          (m.supportedGenerationMethods || []).includes("generateContent") &&
+          /gemini/i.test(m.name)
+      )
+      .map((m) => ({
+        id: m.name.replace(/^models\//, ""),
+        owned_by: "google",
+        supports_tools: true,
+      }))
+      .sort((a, b) => {
+        const score = (id: string) =>
+          id.includes("2.5-flash") ? 4 : id.includes("2.0-flash") ? 3 : id.includes("flash") ? 2 : 1;
+        return score(b.id) - score(a.id);
+      });
+
+    return { ok: true, models };
+  } catch (err) {
+    return {
+      ok: false,
+      models: [],
+      error: err instanceof Error ? err.message : "Failed to reach generativelanguage.googleapis.com",
     };
   }
 }
@@ -492,8 +552,144 @@ async function buildRealToolContextualReply(params: {
 
   return (
     sections.join("\n\n") ||
-    `Retrieved live workspace metrics for ${session.user.full_name}. Connect a free **Groq API key** in /ai-studio for rich ChatGPT-grade synthesis & deep narrative analysis.`
+    `Retrieved live workspace metrics for ${session.user.full_name}. Connect a free Google Gemini or Groq API key in /ai-studio for conversational synthesis.`
   );
+}
+
+async function callGeminiWithHistoryAndTools(params: {
+  apiKey: string;
+  preferredModel: string;
+  systemMessagesText: string;
+  history: Array<{ role: "user" | "assistant"; content: string }>;
+  prompt: string;
+  enableTools: boolean;
+  suggestedTools: string[];
+  session: SessionContext;
+  callbacks?: StreamCallbacks;
+  traces: AiToolExecutionTrace[];
+  sources: AiSourceReference[];
+}): Promise<{
+  ok: boolean;
+  rateLimited?: boolean;
+  error?: string;
+  modelUsed: string;
+  reply: string;
+}> {
+  let geminiToolBlock = "";
+  if (params.enableTools && params.suggestedTools.length > 0) {
+    const blocks: string[] = [];
+    for (const tn of params.suggestedTools.slice(0, 5)) {
+      params.callbacks?.onActivity?.(TOOL_ACTIVITY_LABELS[tn] || `Running ${tn}…`);
+      const { envelope, trace } = await executeWorkspaceTool(params.session, tn, {
+        query: params.prompt,
+      });
+      params.traces.push(trace);
+      params.callbacks?.onToolTrace?.(trace);
+      params.sources.push({
+        title: trace.source,
+        type: "tool",
+        detail: trace.summary,
+      });
+      blocks.push(`TOOL RESULT (${tn}): ${JSON.stringify(envelope)}`);
+    }
+    geminiToolBlock = `\n\n${blocks.join("\n")}`;
+  }
+
+  const normalizedPrimary = (params.preferredModel || "gemini-2.5-flash")
+    .trim()
+    .replace(/^models\//, "");
+  const candidates = Array.from(
+    new Set([normalizedPrimary, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"])
+  ).filter(Boolean);
+
+  const contents = [
+    ...params.history.map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: redactSensitiveText(m.content) }],
+    })),
+    { role: "user", parts: [{ text: redactSensitiveText(params.prompt) }] },
+  ];
+
+  let lastErr = "Gemini could not generate a reply.";
+  let wasRateLimited = false;
+
+  for (const modelName of candidates) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(params.apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: params.systemMessagesText + geminiToolBlock }] },
+            contents,
+            generationConfig: {
+              temperature: 0.45,
+              maxOutputTokens: 1600,
+            },
+          }),
+          signal: params.callbacks?.signal || AbortSignal.timeout(15_000),
+        }
+      );
+
+      const json = (await res.json().catch(() => ({}))) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+          finishReason?: string;
+        }>;
+        error?: { message?: string; code?: number };
+      };
+
+      if (res.status === 429) {
+        wasRateLimited = true;
+        lastErr = json.error?.message || "Gemini free-tier quota or rate limit reached cleanly.";
+        break;
+      }
+
+      if (!res.ok) {
+        lastErr = json.error?.message || `Gemini HTTP ${res.status} on ${modelName}`;
+        // Retry next compatible Gemini model when model id returns 404/not-found
+        if (res.status === 404 || /not found|not supported/i.test(lastErr)) {
+          continue;
+        }
+        break;
+      }
+
+      const parts = json.candidates?.[0]?.content?.parts || [];
+      const text = parts
+        .filter((p) => !p.thought && typeof p.text === "string")
+        .map((p) => p.text || "")
+        .join("")
+        .trim();
+
+      if (text) {
+        if (params.callbacks?.onDelta) {
+          const words = text.split(/(\s+)/);
+          for (let i = 0; i < words.length; i += 4) {
+            if (params.callbacks.signal?.aborted) break;
+            params.callbacks.onDelta(words.slice(i, i + 4).join(""));
+          }
+        }
+        return { ok: true, modelUsed: modelName, reply: text };
+      }
+
+      lastErr = `Gemini returned an empty candidate (${json.candidates?.[0]?.finishReason || "unknown"}).`;
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") {
+        lastErr = "Request aborted";
+        break;
+      }
+      lastErr = err instanceof Error ? err.message : "Network error reaching Google Gemini";
+    }
+  }
+
+  return {
+    ok: false,
+    rateLimited: wasRateLimited,
+    error: lastErr,
+    modelUsed: normalizedPrimary,
+    reply: "",
+  };
 }
 
 export async function runAdvancedAiChat(
@@ -527,6 +723,10 @@ export async function runAdvancedAiChat(
     is_temporary: params.isTemporary,
     personality: params.personalityOverride || userPrefs.preferred_personality || training.default_personality,
   });
+
+  const existingHistory = conv.is_temporary
+    ? []
+    : (await listConversationMessages(session, conv.id)).slice(-10);
 
   if (!conv.is_temporary) {
     await appendConversationMessage(session, {
@@ -628,8 +828,16 @@ export async function runAdvancedAiChat(
     .filter(Boolean)
     .join("\n");
 
+  const historyForLlm = existingHistory
+    .filter((m) => m.role === "user" || m.role === "assistant")
+    .map((m) => ({
+      role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
+      content: m.content,
+    }));
+
   const llmMessages: Array<Record<string, unknown>> = [
     { role: "system", content: systemMessagesText },
+    ...historyForLlm.map((m) => ({ role: m.role, content: redactSensitiveText(m.content) })),
     { role: "user", content: redactSensitiveText(params.prompt) },
   ];
 
@@ -644,20 +852,19 @@ export async function runAdvancedAiChat(
 
   const overDailyBudget = todayTokens > training.daily_user_token_limit;
 
-  // 1. Primary Engine: GROQ CLOUD AI (Streaming + Multi-Step Tool Calling)
-  if (
-    !overDailyBudget &&
-    training.preferred_provider !== "builtin" &&
-    (training.preferred_provider === "auto" || training.preferred_provider === "groq_ai") &&
-    keys.groqKey
-  ) {
+  const runGroqEngine = async (isFallback: boolean) => {
+    if (!keys.groqKey) return;
     const selectedGroqModel =
       routed.modelTier === "reasoning"
         ? keys.groqModel || training.groq_tool_model || "llama-3.3-70b-versatile"
         : training.groq_fast_model || keys.groqModel || "llama-3.1-8b-instant";
 
     params.callbacks?.onActivity?.(
-      routed.needsWorkspaceTools ? "Connecting to Groq Intelligence Engine…" : "Drafting response…"
+      isFallback
+        ? "Using configured Groq fallback…"
+        : routed.needsWorkspaceTools
+          ? "Connecting to Groq Intelligence Engine…"
+          : "Drafting response…"
     );
 
     const groqRes = await callGroqChatWithTools({
@@ -673,10 +880,11 @@ export async function runAdvancedAiChat(
 
     if (groqRes.ok && groqRes.reply) {
       reply = groqRes.reply;
-      engineLabel = `Groq Cloud (${selectedGroqModel})`;
+      engineLabel = isFallback ? `Groq Fallback (${selectedGroqModel})` : `Groq Cloud (${selectedGroqModel})`;
       modelUsed = selectedGroqModel;
       tokensIn = groqRes.tokensIn || tokensIn;
       tokensOut = groqRes.tokensOut || estimateTokens(reply);
+      usageStatus = isFallback ? "fallback" : "ok";
     } else if (groqRes.rateLimited) {
       rateLimited = true;
       usageStatus = "rate_limited";
@@ -685,60 +893,67 @@ export async function runAdvancedAiChat(
       errorMsg = groqRes.error;
       usageStatus = "fallback";
     }
+  };
+
+  const runGeminiEngine = async (isFallback: boolean) => {
+    if (!keys.geminiKey) return;
+    params.callbacks?.onActivity?.(
+      isFallback
+        ? "Using configured Google Gemini fallback…"
+        : routed.needsWorkspaceTools
+          ? "Connecting to Google Gemini & checking KC tools…"
+          : "Thinking with Google Gemini…"
+    );
+    const gemRes = await callGeminiWithHistoryAndTools({
+      apiKey: keys.geminiKey,
+      preferredModel: keys.geminiModel,
+      systemMessagesText,
+      history: historyForLlm,
+      prompt: params.prompt,
+      enableTools: routed.needsWorkspaceTools,
+      suggestedTools: routed.suggestedTools,
+      session,
+      callbacks: params.callbacks,
+      traces,
+      sources,
+    });
+
+    if (gemRes.ok && gemRes.reply) {
+      reply = gemRes.reply;
+      engineLabel = isFallback ? `Google Gemini Fallback (${gemRes.modelUsed})` : `Google Gemini (${gemRes.modelUsed})`;
+      modelUsed = gemRes.modelUsed;
+      tokensOut = estimateTokens(reply);
+      usageStatus = isFallback || rateLimited ? "fallback" : "ok";
+    } else if (gemRes.rateLimited) {
+      rateLimited = true;
+      usageStatus = "rate_limited";
+      errorMsg = gemRes.error || "Gemini rate limited";
+    } else if (gemRes.error) {
+      errorMsg = gemRes.error;
+      usageStatus = "fallback";
+    }
+  };
+
+  if (!overDailyBudget && training.preferred_provider !== "builtin") {
+    if (training.preferred_provider === "google_gemini" || (!keys.groqKey && keys.geminiKey)) {
+      // User connected Gemini (or selected Gemini as preferred): run Gemini FIRST!
+      if (keys.geminiKey) await runGeminiEngine(false);
+      if (!reply && keys.groqKey) await runGroqEngine(true);
+    } else {
+      // Primary: Groq Cloud AI, with optional free Google Gemini fallback
+      if (
+        (training.preferred_provider === "auto" || training.preferred_provider === "groq_ai") &&
+        keys.groqKey
+      ) {
+        await runGroqEngine(false);
+      }
+      if (!reply && training.allow_gemini_fallback && keys.geminiKey) {
+        await runGeminiEngine(true);
+      }
+    }
   }
 
-  // 2. Optional Free Fallback: GOOGLE GEMINI (only if allowed by admin)
-  if (
-    !reply &&
-    !overDailyBudget &&
-    training.preferred_provider !== "builtin" &&
-    training.allow_gemini_fallback &&
-    keys.geminiKey
-  ) {
-    params.callbacks?.onActivity?.("Using configured Gemini fallback…");
-    let geminiToolBlock = "";
-    if (routed.needsWorkspaceTools) {
-      const blocks: string[] = [];
-      for (const tn of routed.suggestedTools.slice(0, 4)) {
-        const { envelope, trace } = await executeWorkspaceTool(session, tn, { query: params.prompt });
-        traces.push(trace);
-        params.callbacks?.onToolTrace?.(trace);
-        blocks.push(`TOOL RESULT (${tn}): ${JSON.stringify(envelope)}`);
-      }
-      geminiToolBlock = `\n\n${blocks.join("\n")}`;
-    }
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(keys.geminiModel)}:generateContent?key=${encodeURIComponent(keys.geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemMessagesText + geminiToolBlock }] },
-            contents: [{ role: "user", parts: [{ text: params.prompt }] }],
-            generationConfig: { temperature: 0.45, maxOutputTokens: 1000 },
-          }),
-          signal: params.callbacks?.signal || AbortSignal.timeout(12_000),
-        }
-      );
-      const json = (await res.json().catch(() => ({}))) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-      if (res.ok && text) {
-        reply = text;
-        engineLabel = `Google Gemini Fallback (${keys.geminiModel})`;
-        modelUsed = keys.geminiModel;
-        tokensOut = estimateTokens(reply);
-        usageStatus = rateLimited ? "fallback" : "ok";
-        params.callbacks?.onDelta?.(reply);
-      }
-    } catch {
-      // Fall through cleanly
-    }
-  }
-
-  // 3. Optional Paid Fallback: OPENAI ONLY WHEN EXPLICITLY AUTHORIZED BY ADMIN
+  // Optional Paid Fallback: OPENAI ONLY WHEN EXPLICITLY AUTHORIZED BY ADMIN
   if (
     !reply &&
     !overDailyBudget &&
