@@ -252,6 +252,19 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await expect(page.getByText("Arjun Ramesh").first()).toBeVisible();
     await expect(page.getByText("Avg value")).toBeVisible();
     await expect(page.getByText("₹1,490").first()).toBeVisible();
+    await expect(page.getByText(/Showing \d+ of \d+ orders/)).toBeVisible();
+
+    const colorToggle = page.getByRole("switch", { name: /Importance Colors/i });
+    await expect(colorToggle).toBeVisible();
+    await colorToggle.click();
+    await expect(colorToggle).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("5d+ Critical")).toBeVisible();
+
+    await page.goto("/orders/unfulfilled");
+    await expect(page.getByRole("switch", { name: /Importance Colors/i })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
 
     // Verify MD read-only enforcement & ReadOnlyBanner
     await page.goto("/profile");

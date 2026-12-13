@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as Popover from "@radix-ui/react-popover";
@@ -13,6 +13,7 @@ import {
   Columns3,
   List,
   Package,
+  Palette,
   RefreshCw,
   Search,
   Table2,
@@ -33,6 +34,7 @@ import { Button, PageHeader, PageTransition, SurfaceCard } from "@/components/ui
 import {
   formatIstDateTime,
   formatPendingDuration,
+  getHoursElapsed,
   getIstBusinessDate,
   isOrderOverdue,
   shiftIstDateDays,
@@ -64,7 +66,45 @@ const KANBAN_LANES: Array<{ status: InternalOrderStatus; title: string }> = [
   { status: "completed", title: "Completed" },
 ];
 
-const PAGE_SIZE = 25;
+const SCROLL_BATCH = 40;
+
+type AgingBand = "critical" | "warning" | "fresh" | "none";
+
+function getUnfulfilledAgingBand(o: Order): AgingBand {
+  if (
+    o.is_cancelled ||
+    o.shopify_fulfillment_status === "fulfilled" ||
+    o.internal_status === "completed"
+  ) {
+    return "none";
+  }
+  const hours = getHoursElapsed(o.shopify_created_at);
+  if (hours >= 120) return "critical"; // 5+ days unfulfilled -> Red
+  if (hours >= 48) return "warning"; // > 2 days to 5 days unfulfilled -> Orange
+  return "fresh"; // 0 to 2 days (1–2d SLA window) -> Green
+}
+
+function getAgingRowClass(band: AgingBand, enabled: boolean): string {
+  if (!enabled || band === "none") return "";
+  if (band === "critical") {
+    return "bg-crimson-soft/75 hover:bg-crimson-soft shadow-[inset_4px_0_0_var(--status-crimson)]";
+  }
+  if (band === "warning") {
+    return "bg-amber-soft/75 hover:bg-amber-soft shadow-[inset_4px_0_0_var(--status-amber)]";
+  }
+  return "bg-emerald-soft/75 hover:bg-emerald-soft shadow-[inset_4px_0_0_var(--status-emerald)]";
+}
+
+function getAgingCardClass(band: AgingBand, enabled: boolean): string {
+  if (!enabled || band === "none") return "bg-surface border-rule";
+  if (band === "critical") {
+    return "bg-crimson-soft/70 border-crimson/40 shadow-[inset_4px_0_0_var(--status-crimson)]";
+  }
+  if (band === "warning") {
+    return "bg-amber-soft/70 border-amber/40 shadow-[inset_4px_0_0_var(--status-amber)]";
+  }
+  return "bg-emerald-soft/70 border-emerald/40 shadow-[inset_4px_0_0_var(--status-emerald)]";
+}
 
 type OrderDatePreset = "all" | "today" | "1d_ago" | "2d_ago" | "7d" | "30d" | "custom";
 
@@ -147,9 +187,34 @@ export function OrderWorkspace({
     return { year: y, month: m - 1 };
   });
 
-  const [page, setPage] = useState(1);
+  const [visibleCount, setVisibleCount] = useState(SCROLL_BATCH);
+  const [agingColorsEnabled, setAgingColorsEnabled] = useState(false);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const tableSentinelRef = useRef<HTMLDivElement>(null);
+  const pageSentinelRef = useRef<HTMLDivElement>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [drawerOrderId, setDrawerOrderId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("kc_order_aging_colors");
+      if (saved === "1") setAgingColorsEnabled(true);
+    } catch {
+      // ignore storage access issues
+    }
+  }, []);
+
+  function toggleAgingColors() {
+    setAgingColorsEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("kc_order_aging_colors", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
 
   const [bulkStatus, setBulkStatus] = useState<InternalOrderStatus | "">("");
   const [bulkHoldReason, setBulkHoldReason] = useState<HoldReasonCode | "">("");
@@ -300,7 +365,7 @@ export function OrderWorkspace({
 
   function applyDatePreset(preset: OrderDatePreset) {
     setDatePreset(preset);
-    setPage(1);
+    setVisibleCount(SCROLL_BATCH);
     if (preset === "today") {
       setDateFrom(todayIst);
       setDateTo(todayIst);
@@ -326,7 +391,7 @@ export function OrderWorkspace({
 
   function handleCalendarDayClick(dayStr: string) {
     setDatePreset("custom");
-    setPage(1);
+    setVisibleCount(SCROLL_BATCH);
     if (!dateFrom || (dateFrom && dateTo)) {
       setDateFrom(dayStr);
       setDateTo("");
@@ -340,12 +405,50 @@ export function OrderWorkspace({
 
   const calCells = useMemo(() => buildMonthGrid(calView.year, calView.month), [calView]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paginated = useMemo(
-    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [filtered, safePage]
+  useEffect(() => {
+    setVisibleCount(SCROLL_BATCH);
+  }, [search, statusFilter, paymentChip, priorityFilter, sortBy, datePreset, dateFrom, dateTo]);
+
+  const visibleOrders = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
   );
+  const hasMoreOrders = visibleOrders.length < filtered.length;
+
+  useEffect(() => {
+    if (viewMode === "kanban" || !hasMoreOrders) return;
+
+    const loadMore = () =>
+      setVisibleCount((prev) => Math.min(filtered.length, prev + SCROLL_BATCH));
+
+    const observers: IntersectionObserver[] = [];
+
+    if (tableSentinelRef.current && tableScrollRef.current) {
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) loadMore();
+        },
+        { root: tableScrollRef.current, rootMargin: "200px" }
+      );
+      obs.observe(tableSentinelRef.current);
+      observers.push(obs);
+    }
+
+    if (pageSentinelRef.current) {
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) loadMore();
+        },
+        { rootMargin: "260px" }
+      );
+      obs.observe(pageSentinelRef.current);
+      observers.push(obs);
+    }
+
+    return () => {
+      observers.forEach((o) => o.disconnect());
+    };
+  }, [viewMode, hasMoreOrders, filtered.length, visibleCount]);
 
   function toggleSelect(id: string) {
     setSelectedIds((prev) =>
@@ -354,10 +457,10 @@ export function OrderWorkspace({
   }
 
   function toggleAll() {
-    if (selectedIds.length === paginated.length && paginated.length > 0) {
+    if (selectedIds.length === visibleOrders.length && visibleOrders.length > 0) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(paginated.map((o) => o.id));
+      setSelectedIds(visibleOrders.map((o) => o.id));
     }
   }
 
@@ -551,7 +654,6 @@ export function OrderWorkspace({
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                setPage(1);
               }}
               placeholder="Search order #KC, customer, phone, or SKU…"
               className="h-9 w-full rounded-[10px] border border-rule-strong bg-canvas pl-9 pr-8 text-[13px] text-ink outline-none transition-colors focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/15"
@@ -561,7 +663,6 @@ export function OrderWorkspace({
                 type="button"
                 onClick={() => {
                   setSearch("");
-                  setPage(1);
                 }}
                 aria-label="Clear search"
                 className="absolute right-2.5 top-2.5 text-muted hover:text-ink"
@@ -584,7 +685,6 @@ export function OrderWorkspace({
                 type="button"
                 onClick={() => {
                   setPaymentChip(chip.key);
-                  setPage(1);
                 }}
                 className={`rounded-[8px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
                   paymentChip === chip.key
@@ -602,7 +702,6 @@ export function OrderWorkspace({
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
-                setPage(1);
               }}
               aria-label="Filter internal status"
               className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
@@ -621,7 +720,6 @@ export function OrderWorkspace({
               value={priorityFilter}
               onChange={(e) => {
                 setPriorityFilter(e.target.value);
-                setPage(1);
               }}
               aria-label="Filter priority"
               className="h-9 rounded-[10px] border border-rule-strong bg-canvas px-2.5 text-[12px] outline-none focus:border-accent"
@@ -801,7 +899,6 @@ export function OrderWorkspace({
                 value={dateFrom}
                 onChange={(e) => {
                   setDateFrom(e.target.value);
-                  setPage(1);
                 }}
                 className="h-8 rounded-[8px] border border-rule-strong bg-canvas px-2 text-[12px] text-ink"
               />
@@ -812,12 +909,54 @@ export function OrderWorkspace({
                 value={dateTo}
                 onChange={(e) => {
                   setDateTo(e.target.value);
-                  setPage(1);
                 }}
                 className="h-8 rounded-[8px] border border-rule-strong bg-canvas px-2 text-[12px] text-ink"
               />
             </div>
           )}
+
+          {/* Aging Importance Color Highlight Switch */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={agingColorsEnabled}
+              onClick={toggleAgingColors}
+              className={`inline-flex h-8 items-center gap-2 rounded-[9px] border px-2.5 text-[12px] font-medium transition-colors ${
+                agingColorsEnabled
+                  ? "border-accent/40 bg-accent-soft text-accent"
+                  : "border-rule-strong bg-canvas text-ink hover:bg-panel"
+              }`}
+              title="Highlight unfulfilled orders by age: Green (0–2d), Orange (2–5d), Red (5d+)"
+            >
+              <Palette className="h-3.5 w-3.5 shrink-0" />
+              <span>Importance Colors</span>
+              <span
+                className={`inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${
+                  agingColorsEnabled ? "bg-accent justify-end" : "bg-rule-strong justify-start"
+                }`}
+              >
+                <span className="h-3 w-3 rounded-full bg-surface shadow-sm" />
+              </span>
+            </button>
+
+            {agingColorsEnabled && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+                <span className="inline-flex items-center gap-1 rounded-[6px] bg-emerald-soft px-2 py-0.5 text-emerald">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+                  1–2d Fresh
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-[6px] bg-amber-soft px-2 py-0.5 text-amber">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber" />
+                  2–5d Delayed
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-[6px] bg-crimson-soft px-2 py-0.5 text-crimson">
+                  <span className="h-1.5 w-1.5 rounded-full bg-crimson" />
+                  5d+ Critical
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </SurfaceCard>
 
@@ -899,12 +1038,18 @@ export function OrderWorkspace({
                   </span>
                 </div>
                 <div className="max-h-[65vh] space-y-2 overflow-y-auto p-2.5">
-                  {laneOrders.map((o) => (
+                  {laneOrders.map((o) => {
+                    const band = getUnfulfilledAgingBand(o);
+                    return (
                     <button
                       key={o.id}
                       type="button"
                       onClick={() => setDrawerOrderId(o.id)}
-                      className="w-full rounded-[12px] border border-rule bg-canvas p-3 text-left transition-all duration-150 hover:border-accent/40 hover:bg-surface active:scale-[0.99]"
+                      className={`w-full rounded-[12px] border p-3 text-left transition-all duration-150 hover:border-accent/40 active:scale-[0.99] ${
+                        agingColorsEnabled && band !== "none"
+                          ? getAgingCardClass(band, true)
+                          : "border-rule bg-canvas hover:bg-surface"
+                      }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[13px] font-semibold text-accent tabular-nums">
@@ -925,7 +1070,8 @@ export function OrderWorkspace({
                         <span>{formatPendingDuration(o.shopify_created_at)}</span>
                       </div>
                     </button>
-                  ))}
+                    );
+                  })}
                   {laneOrders.length === 0 && (
                     <div className="py-8 text-center text-[12px] text-subtle">Empty lane</div>
                   )}
@@ -936,11 +1082,16 @@ export function OrderWorkspace({
         </div>
       ) : viewMode === "list" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {paginated.map((o) => (
+          {visibleOrders.map((o) => {
+            const band = getUnfulfilledAgingBand(o);
+            return (
             <div
               key={o.id}
               onClick={() => setDrawerOrderId(o.id)}
-              className="cursor-pointer rounded-[14px] border border-rule bg-surface p-4 shadow-card transition-all duration-150 hover:border-accent/40 hover:shadow-elevated active:scale-[0.99]"
+              className={`cursor-pointer rounded-[14px] border p-4 shadow-card transition-all duration-150 hover:border-accent/40 hover:shadow-elevated active:scale-[0.99] ${getAgingCardClass(
+                band,
+                agingColorsEnabled
+              )}`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-[14px] font-semibold text-accent tabular-nums">
@@ -968,12 +1119,13 @@ export function OrderWorkspace({
                 <span className="tabular-nums">{formatIstDateTime(o.shopify_created_at)}</span>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <>
           <SurfaceCard padding="none" className="hidden md:block overflow-hidden">
-            <div className="max-h-[68vh] overflow-auto">
+            <div ref={tableScrollRef} className="max-h-[72vh] overflow-auto">
               <table className="w-full border-collapse text-left">
                 <thead className="sticky top-0 z-10 bg-panel/95">
                   <tr className="border-b border-rule text-[12px] font-medium text-muted">
@@ -981,9 +1133,12 @@ export function OrderWorkspace({
                       <th className="w-10 px-4 py-3">
                         <input
                           type="checkbox"
-                          checked={selectedIds.length === paginated.length && paginated.length > 0}
+                          checked={
+                            selectedIds.length === visibleOrders.length &&
+                            visibleOrders.length > 0
+                          }
                           onChange={toggleAll}
-                          aria-label="Select all orders on page"
+                          aria-label="Select all loaded orders"
                         />
                       </th>
                     )}
@@ -999,20 +1154,24 @@ export function OrderWorkspace({
                   </tr>
                 </thead>
                 <tbody>
-                  {paginated.map((o) => {
+                  {visibleOrders.map((o) => {
                     const overdue = isOrderOverdue(
                       o.due_at,
                       o.internal_status,
                       o.is_cancelled,
                       o.shopify_fulfillment_status
                     );
+                    const band = getUnfulfilledAgingBand(o);
+                    const rowTone = getAgingRowClass(band, agingColorsEnabled);
                     const totalQty = o.items.reduce((sum, item) => sum + item.quantity, 0);
                     const thumb = o.items[0]?.image_url;
                     return (
                       <tr
                         key={o.id}
                         onClick={() => setDrawerOrderId(o.id)}
-                        className="cursor-pointer transition-colors duration-150 hover:bg-panel/45"
+                        className={`cursor-pointer transition-colors duration-150 ${
+                          rowTone || "hover:bg-panel/45"
+                        }`}
                       >
                         {userRole === "team_lead" && (
                           <td
@@ -1091,7 +1250,15 @@ export function OrderWorkspace({
                         </td>
                         <td
                           className={`ledger-cell text-right tabular-nums whitespace-nowrap ${
-                            overdue ? "font-semibold text-crimson" : "text-muted"
+                            agingColorsEnabled && band === "critical"
+                              ? "font-semibold text-crimson"
+                              : agingColorsEnabled && band === "warning"
+                                ? "font-semibold text-amber"
+                                : agingColorsEnabled && band === "fresh"
+                                  ? "font-semibold text-emerald"
+                                  : overdue
+                                    ? "font-semibold text-crimson"
+                                    : "text-muted"
                           }`}
                         >
                           {formatPendingDuration(o.shopify_created_at)}
@@ -1101,16 +1268,22 @@ export function OrderWorkspace({
                   })}
                 </tbody>
               </table>
+              {hasMoreOrders && <div ref={tableSentinelRef} className="h-6 w-full" />}
             </div>
           </SurfaceCard>
 
           {/* Mobile Responsive Cards (< 768px) */}
           <div className="space-y-2.5 md:hidden">
-            {paginated.map((o) => (
+            {visibleOrders.map((o) => {
+              const band = getUnfulfilledAgingBand(o);
+              return (
               <div
                 key={o.id}
                 onClick={() => setDrawerOrderId(o.id)}
-                className="rounded-[14px] border border-rule bg-surface p-3.5 shadow-card transition-colors active:bg-panel"
+                className={`rounded-[14px] border p-3.5 shadow-card transition-colors active:bg-panel ${getAgingCardClass(
+                  band,
+                  agingColorsEnabled
+                )}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[14px] font-semibold text-accent tabular-nums">
@@ -1138,41 +1311,33 @@ export function OrderWorkspace({
                   </span>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}
 
-      {/* Clean Pagination Controls */}
-      {viewMode !== "kanban" && totalPages > 1 && (
-        <div className="flex items-center justify-between rounded-[12px] border border-rule bg-surface px-4 py-2.5 text-[13px] shadow-card">
+      {/* Infinite Scroll Status & Sentinel */}
+      {viewMode !== "kanban" && filtered.length > 0 && (
+        <div
+          ref={pageSentinelRef}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-rule bg-surface px-4 py-2.5 text-[12.5px] shadow-card"
+        >
           <span className="text-muted tabular-nums">
-            Showing {(safePage - 1) * PAGE_SIZE + 1}–
-            {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}
+            Showing {visibleOrders.length} of {filtered.length} orders
+            {!hasMoreOrders ? " · All orders loaded" : " · Scroll to load more"}
           </span>
-          <div className="flex items-center gap-1.5">
+          {hasMoreOrders && (
             <Button
               size="sm"
               variant="secondary"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() =>
+                setVisibleCount((prev) => Math.min(filtered.length, prev + SCROLL_BATCH))
+              }
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Prev
+              Load {Math.min(SCROLL_BATCH, filtered.length - visibleOrders.length)} more
             </Button>
-            <span className="px-2 text-[12px] font-medium tabular-nums text-muted">
-              Page {safePage} of {totalPages}
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              Next
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          )}
         </div>
       )}
 
