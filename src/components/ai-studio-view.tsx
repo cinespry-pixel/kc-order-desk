@@ -147,6 +147,8 @@ export function AiStudioView({
   const [capabilityStatus, setCapabilityStatus] = useState<{
     streamingOk?: boolean;
     functionCallingOk?: boolean;
+    multimodalOk?: boolean;
+    embeddingsOk?: boolean;
   } | null>(null);
   const [discovering, setDiscovering] = useState(false);
 
@@ -240,6 +242,8 @@ export function AiStudioView({
     verifyLive: boolean;
     testStreaming?: boolean;
     testFunctionCalling?: boolean;
+    testMultimodal?: boolean;
+    testEmbeddings?: boolean;
     action?: "save_ai_key" | "test_capabilities";
   }) {
     if (!canManage) {
@@ -270,6 +274,8 @@ export function AiStudioView({
           verify_live: options.verifyLive,
           test_streaming: options.testStreaming,
           test_function_calling: options.testFunctionCalling,
+          test_multimodal: options.testMultimodal,
+          test_embeddings: options.testEmbeddings,
         }),
       });
       const json = await res.json();
@@ -289,16 +295,24 @@ export function AiStudioView({
       }
       if (json.profile) setProfile(json.profile);
       if (json.suggestedReplacement) setSuggestedReplacement(json.suggestedReplacement);
-      if (json.streamingOk !== undefined || json.functionCallingOk !== undefined) {
+      if (
+        json.streamingOk !== undefined ||
+        json.functionCallingOk !== undefined ||
+        json.multimodalOk !== undefined ||
+        json.embeddingsOk !== undefined
+      ) {
         setCapabilityStatus({
           streamingOk: json.streamingOk,
           functionCallingOk: json.functionCallingOk,
+          multimodalOk: json.multimodalOk,
+          embeddingsOk: json.embeddingsOk,
         });
       }
       setApiKeyInput("");
       pushToast(json.message || "AI Engine updated", {
         variant: json.ok === false ? "error" : "success",
       });
+      if (json.ok) void discoverLiveModels(false);
     } catch (err) {
       pushToast(err instanceof Error ? err.message : "Failed", { variant: "error" });
     } finally {
@@ -329,6 +343,7 @@ export function AiStudioView({
       setEmbeddingModelInput("");
       setApiKeyInput("");
       setCapabilityStatus(null);
+      setSuggestedReplacement(null);
       pushToast(json.message || "Provider disconnected cleanly", { variant: "info" });
     } catch (err) {
       pushToast(err instanceof Error ? err.message : "Failed", { variant: "error" });
@@ -337,7 +352,58 @@ export function AiStudioView({
     }
   }
 
-  async function discoverLiveModels() {
+  async function repairModels(preferredModel?: string) {
+    if (!canManage) {
+      pushToast("Sign in as Team Lead or Ecommerce Manager to repair AI models", {
+        variant: "error",
+      });
+      return;
+    }
+    setSavingEngine(true);
+    try {
+      const res = await fetch("/api/ai/training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "repair_models",
+          preferred_model: preferredModel || undefined,
+          apply_all_roles: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Model repair failed");
+      if (Array.isArray(json.providers)) setProviders(json.providers);
+      if (json.profile) setProfile(json.profile);
+      if (json.repairedModels) {
+        setDefaultModelInput(json.repairedModels.default_model || "");
+        setFastModelInput(json.repairedModels.fast_model || "");
+        setAnalysisModelInput(json.repairedModels.analysis_model || "");
+        setMultimodalModelInput(json.repairedModels.multimodal_model || "");
+        setEmbeddingModelInput(json.repairedModels.embedding_model || "");
+      }
+      if (json.provider?.capabilities_summary) {
+        setCapabilityStatus({
+          streamingOk: json.provider.capabilities_summary.streaming,
+          functionCallingOk: json.provider.capabilities_summary.function_calling,
+          multimodalOk: json.provider.capabilities_summary.multimodal,
+          embeddingsOk: json.provider.capabilities_summary.embeddings,
+        });
+      }
+      setSuggestedReplacement(null);
+      pushToast(json.message || "Verified replacement models applied cleanly", {
+        variant: json.ok === false ? "error" : "success",
+      });
+      void discoverLiveModels(false);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Model repair failed", {
+        variant: "error",
+      });
+    } finally {
+      setSavingEngine(false);
+    }
+  }
+
+  async function discoverLiveModels(showToast = true) {
     setDiscovering(true);
     try {
       const res = await fetch("/api/ai/models?refresh=true");
@@ -347,10 +413,15 @@ export function AiStudioView({
         if (json.usage_logs) setUsageLogs(json.usage_logs);
         if (json.diagnostic_logs) setDiagnosticLogs(json.diagnostic_logs);
         const count = (json.gemini?.models || []).length;
-        if (json.gemini?.error) {
-          pushToast(json.gemini.error, { variant: "error" });
-        } else {
-          pushToast(`Discovered ${count} live Gemini models`, { variant: "success" });
+        if (showToast) {
+          if (json.gemini?.error) {
+            pushToast(json.gemini.error, { variant: "error" });
+          } else {
+            pushToast(
+              `Discovered ${count} live Gemini models (discovery only — click Save & Test Real Generation or Smart Repair to verify)`,
+              { variant: "success" }
+            );
+          }
         }
       }
     } finally {
@@ -726,11 +797,22 @@ export function AiStudioView({
                     variant="secondary"
                     size="sm"
                     disabled={discovering}
-                    onClick={discoverLiveModels}
+                    onClick={() => discoverLiveModels(true)}
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${discovering ? "animate-spin" : ""}`} />
                     Discover Available Models
                   </Button>
+                  {canManage && activeProv?.has_key && selectedProviderKey === "google_gemini" && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={savingEngine}
+                      onClick={() => repairModels()}
+                    >
+                      <Wrench className="h-3.5 w-3.5" />
+                      Smart Model Repair
+                    </Button>
+                  )}
                   {canManage && activeProv?.has_key && (
                     <Button
                       variant="danger"
@@ -765,18 +847,24 @@ export function AiStudioView({
                 </div>
               )}
 
-              {suggestedReplacement && (
+              {(suggestedReplacement || activeProv?.status === "model_unavailable") && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-amber/40 bg-amber-soft/40 px-3 py-2 text-[12px] text-amber">
                   <span>
-                    Suggested verified Flash replacement: <strong>{suggestedReplacement}</strong>
+                    {suggestedReplacement
+                      ? `Model unavailable — verified working replacement ready: ${suggestedReplacement}`
+                      : "Active model marked unavailable (HTTP 404). Click to auto-discover, test live, and apply verified replacement across all model configurations."}
                   </span>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setDefaultModelInput(suggestedReplacement)}
-                  >
-                    Use {suggestedReplacement}
-                  </Button>
+                  {canManage && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={savingEngine}
+                      onClick={() => repairModels(suggestedReplacement || undefined)}
+                    >
+                      <Wrench className="h-3.5 w-3.5" />
+                      Use Recommended Model{suggestedReplacement ? ` (${suggestedReplacement})` : ""}
+                    </Button>
+                  )}
                 </div>
               )}
 
@@ -830,6 +918,8 @@ export function AiStudioView({
                             verifyLive: true,
                             testStreaming: true,
                             testFunctionCalling: true,
+                            testMultimodal: true,
+                            testEmbeddings: true,
                           })
                         }
                       >
@@ -855,11 +945,13 @@ export function AiStudioView({
                               verifyLive: true,
                               testStreaming: true,
                               testFunctionCalling: true,
+                              testMultimodal: true,
+                              testEmbeddings: true,
                             })
                           }
                         >
                           <Play className="h-3.5 w-3.5" />
-                          Verify Stream &amp; Tools
+                          Validate All Capabilities
                         </Button>
                       )}
                     </>
@@ -867,20 +959,43 @@ export function AiStudioView({
                 </div>
               </div>
 
-              {capabilityStatus && (
+              {(capabilityStatus || Object.keys(activeProv?.capabilities_summary || {}).length > 0) && (
                 <div className="flex flex-wrap gap-3 rounded-[9px] border border-emerald/30 bg-emerald-soft/30 px-3 py-2 text-[12px] text-ink">
-                  <span>Text Generation: Passed</span>
                   <span>
-                    Streaming: {capabilityStatus.streamingOk ? "Verified" : "Not tested/failed"}
+                    Text Generation:{" "}
+                    {activeProv?.capabilities_summary?.text_generation || capabilityStatus
+                      ? "Verified"
+                      : "Untested"}
+                  </span>
+                  <span>
+                    Streaming:{" "}
+                    {capabilityStatus?.streamingOk ?? activeProv?.capabilities_summary?.streaming
+                      ? "Verified"
+                      : "Untested/Failed"}
                   </span>
                   <span>
                     Function Calling:{" "}
-                    {capabilityStatus.functionCallingOk ? "Verified" : "Not triggered"}
+                    {capabilityStatus?.functionCallingOk ??
+                    activeProv?.capabilities_summary?.function_calling
+                      ? "Verified"
+                      : "Untested/Failed"}
+                  </span>
+                  <span>
+                    Multimodal:{" "}
+                    {capabilityStatus?.multimodalOk ?? activeProv?.capabilities_summary?.multimodal
+                      ? "Verified"
+                      : "Untested/Failed"}
+                  </span>
+                  <span>
+                    Embeddings:{" "}
+                    {capabilityStatus?.embeddingsOk ?? activeProv?.capabilities_summary?.embeddings
+                      ? "Verified"
+                      : "Not Configured/Unavailable"}
                   </span>
                 </div>
               )}
 
-              {/* Role-Specific Model Configuration (Never hardcoded to Groq) */}
+              {/* Role-Specific Model Configuration (Zero hardcoded defaults) */}
               <div className="grid grid-cols-1 gap-3 border-t border-rule pt-4 sm:grid-cols-2 lg:grid-cols-5">
                 {[
                   {
@@ -888,24 +1003,30 @@ export function AiStudioView({
                     val: defaultModelInput,
                     set: setDefaultModelInput,
                     options:
-                      selectedProviderKey === "google_gemini" ? geminiChatModels : activeProv?.discovered_models || [],
-                    placeholder: "e.g. gemini-2.5-flash",
+                      selectedProviderKey === "google_gemini"
+                        ? geminiChatModels.filter((m) => m.verification_status !== "unavailable")
+                        : activeProv?.discovered_models || [],
+                    placeholder: "Select discovered chat model",
                   },
                   {
                     label: "Fast Conversation Model",
                     val: fastModelInput,
                     set: setFastModelInput,
                     options:
-                      selectedProviderKey === "google_gemini" ? geminiChatModels : activeProv?.discovered_models || [],
-                    placeholder: "Fast Flash-class model",
+                      selectedProviderKey === "google_gemini"
+                        ? geminiChatModels.filter((m) => m.verification_status !== "unavailable")
+                        : activeProv?.discovered_models || [],
+                    placeholder: "Select fast model",
                   },
                   {
                     label: "Advanced Analysis Model",
                     val: analysisModelInput,
                     set: setAnalysisModelInput,
                     options:
-                      selectedProviderKey === "google_gemini" ? geminiChatModels : activeProv?.discovered_models || [],
-                    placeholder: "Analysis / Pro model",
+                      selectedProviderKey === "google_gemini"
+                        ? geminiChatModels.filter((m) => m.verification_status !== "unavailable")
+                        : activeProv?.discovered_models || [],
+                    placeholder: "Select analysis model",
                   },
                   {
                     label: "Multimodal Model",
@@ -913,17 +1034,21 @@ export function AiStudioView({
                     set: setMultimodalModelInput,
                     options:
                       selectedProviderKey === "google_gemini"
-                        ? geminiChatModels.filter((m) => m.capabilities.multimodal)
+                        ? geminiChatModels.filter(
+                            (m) => m.capabilities.multimodal && m.verification_status !== "unavailable"
+                          )
                         : activeProv?.discovered_models || [],
-                    placeholder: "Image-capable model",
+                    placeholder: "Select multimodal model",
                   },
                   {
                     label: "Embedding Model",
                     val: embeddingModelInput,
                     set: setEmbeddingModelInput,
                     options:
-                      selectedProviderKey === "google_gemini" ? geminiEmbedModels : [],
-                    placeholder: "e.g. gemini-embedding-001",
+                      selectedProviderKey === "google_gemini"
+                        ? geminiEmbedModels.filter((m) => m.verification_status !== "unavailable")
+                        : [],
+                    placeholder: "Select embedding model",
                   },
                 ].map((field) => (
                   <div key={field.label}>
@@ -935,14 +1060,23 @@ export function AiStudioView({
                         onChange={(e) => field.set(e.target.value)}
                         className="mt-1 h-9 w-full rounded-[9px] border border-rule bg-panel/60 px-2 text-[12px] text-ink"
                       >
-                        <option value="">-- Select Discovered Model --</option>
+                        <option value="">-- Select Model --</option>
                         {field.val &&
                           !field.options.some((o) => o.id === field.val) && (
-                            <option value={field.val}>{field.val} (Custom/Unverified)</option>
+                            <option value={field.val}>
+                              {field.val} (
+                              {(activeProv?.unavailable_models || []).includes(field.val)
+                                ? "Unavailable 404"
+                                : "Custom/Untested"}
+                              )
+                            </option>
                           )}
                         {field.options.map((m) => (
                           <option key={m.id} value={m.id}>
-                            {m.id}
+                            {m.id}{" "}
+                            {m.verification_status === "verified"
+                              ? "✓ Verified"
+                              : "(Discovered)"}
                           </option>
                         ))}
                       </select>
@@ -959,44 +1093,55 @@ export function AiStudioView({
                 ))}
               </div>
 
-              {/* Discovered Models Capability Matrix */}
+              {/* Discovered vs Verified vs Unavailable Capability Matrix */}
               {(activeProv?.discovered_models || []).length > 0 && (
                 <div className="rounded-[10px] border border-rule bg-panel/30 p-3">
                   <p className="mb-2 text-[11.5px] font-semibold text-ink">
-                    Discovered Project Models ({activeProv!.discovered_models.length} verified capabilities)
+                    Live Discovered Models ({activeProv!.discovered_models.length}) · Discovery is distinct from Tested Verification
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {activeProv!.discovered_models.slice(0, 14).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() =>
-                          m.capabilities.embeddings
-                            ? setEmbeddingModelInput(m.id)
-                            : setDefaultModelInput(m.id)
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-[7px] border border-rule bg-surface px-2.5 py-1 text-[11px] text-ink hover:border-accent"
-                      >
-                        <span className="font-mono font-semibold">{m.id}</span>
-                        <span className="text-[10px] text-muted">
-                          {[
-                            m.capabilities.text_generation && "Text",
-                            m.capabilities.function_calling && "Tools",
-                            m.capabilities.streaming && "Stream",
-                            m.capabilities.multimodal && "Vision",
-                            m.capabilities.embeddings && "Embed",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      </button>
-                    ))}
+                    {activeProv!.discovered_models.slice(0, 18).map((m) => {
+                      const isUnavail = m.verification_status === "unavailable";
+                      const isVer = m.verification_status === "verified";
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={isUnavail}
+                          onClick={() =>
+                            m.capabilities.embeddings
+                              ? setEmbeddingModelInput(m.id)
+                              : setDefaultModelInput(m.id)
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-[7px] border px-2.5 py-1 text-[11px] ${
+                            isUnavail
+                              ? "cursor-not-allowed border-crimson/30 bg-crimson-soft/30 text-crimson line-through opacity-75"
+                              : isVer
+                                ? "border-emerald/40 bg-emerald-soft/30 text-ink hover:border-accent"
+                                : "border-rule bg-surface text-ink hover:border-accent"
+                          }`}
+                        >
+                          <span className="font-mono font-semibold">{m.id}</span>
+                          <span
+                            className={`rounded px-1 text-[9.5px] font-semibold uppercase ${
+                              isUnavail
+                                ? "text-crimson"
+                                : isVer
+                                  ? "text-emerald"
+                                  : "text-muted"
+                            }`}
+                          >
+                            {isUnavail ? "404 Unavailable" : isVer ? "Verified" : "Discovered"}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {/* Governance, Backups (OFF by default) & Privacy Controls */}
-              <div className="grid grid-cols-1 gap-3 border-t border-rule pt-4 sm:grid-cols-2 lg:grid-cols-4 text-[12px]">
+              {/* Governance, Backups (OFF by default) & Separate Privacy Controls */}
+              <div className="grid grid-cols-1 gap-3 border-t border-rule pt-4 sm:grid-cols-2 lg:grid-cols-5 text-[12px]">
                 <label className="flex items-center gap-2 text-ink">
                   <input
                     type="checkbox"
@@ -1007,7 +1152,7 @@ export function AiStudioView({
                     }
                     className="h-4 w-4 accent-accent"
                   />
-                  Enable Optional Groq Backup (Admin Opt-In)
+                  Optional Groq Backup (OFF Default)
                 </label>
                 <label className="flex items-center gap-2 text-ink">
                   <input
@@ -1025,16 +1170,31 @@ export function AiStudioView({
                   <input
                     type="checkbox"
                     disabled={!canManage}
-                    checked={profile.allow_external_data_sharing}
+                    checked={profile.allow_external_analytics_sharing}
                     onChange={(e) =>
                       setProfile((p) => ({
                         ...p,
-                        allow_external_data_sharing: e.target.checked,
+                        allow_external_analytics_sharing: e.target.checked,
                       }))
                     }
                     className="h-4 w-4 accent-accent"
                   />
-                  Allow External Customer PII / Totals
+                  Share Aggregated Business Analytics
+                </label>
+                <label className="flex items-center gap-2 text-ink">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={profile.allow_external_pii_sharing}
+                    onChange={(e) =>
+                      setProfile((p) => ({
+                        ...p,
+                        allow_external_pii_sharing: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 accent-crimson"
+                  />
+                  Share External Customer PII (OFF Default)
                 </label>
                 <label className="flex items-center gap-2 text-ink">
                   <input
@@ -1064,6 +1224,81 @@ export function AiStudioView({
                     <Save className="h-3.5 w-3.5" />
                     Save Routing &amp; Privacy Governance
                   </Button>
+                </div>
+              )}
+            </div>
+          </SurfaceCard>
+
+          {/* Real-Time AI Diagnostics Panel */}
+          <SurfaceCard padding="none">
+            <SectionHeader
+              title="Real-Time AI Diagnostics Panel"
+              subtitle="Live resolved provider, verified model slots, HTTP 404 unavailable blocklist, and latest execution traces"
+              action={
+                <Button variant="subtle" size="sm" onClick={() => discoverLiveModels(true)}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Refresh Live Status
+                </Button>
+              }
+            />
+            <div className="space-y-3 p-5 text-[12px]">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-[9px] border border-rule bg-panel/40 p-3">
+                  <p className="text-[11px] text-muted">Active Primary Provider</p>
+                  <p className="mt-0.5 font-semibold text-ink">
+                    {geminiView?.display_name || "Google Gemini"}
+                  </p>
+                  <p className="text-[11px] text-accent">
+                    Status: {(STATUS_BADGE_MAP[geminiView?.status || "not_configured"]?.label)} (v{geminiView?.config_version || 1})
+                  </p>
+                </div>
+                <div className="rounded-[9px] border border-rule bg-panel/40 p-3">
+                  <p className="text-[11px] text-muted">Chat &amp; Analysis Models</p>
+                  <p className="mt-0.5 font-mono text-[11.5px] text-ink">
+                    Default: {geminiView?.default_model || "—"}
+                  </p>
+                  <p className="font-mono text-[11.5px] text-muted">
+                    Analysis: {geminiView?.analysis_model || "—"}
+                  </p>
+                </div>
+                <div className="rounded-[9px] border border-rule bg-panel/40 p-3">
+                  <p className="text-[11px] text-muted">Embeddings &amp; Multimodal</p>
+                  <p className="mt-0.5 font-mono text-[11.5px] text-ink">
+                    Embed: {geminiView?.embedding_model || "Local Hybrid"}
+                  </p>
+                  <p className="font-mono text-[11.5px] text-muted">
+                    Multimodal: {geminiView?.multimodal_model || "—"}
+                  </p>
+                </div>
+                <div className="rounded-[9px] border border-rule bg-panel/40 p-3">
+                  <p className="text-[11px] text-muted">Unavailable Blacklist (HTTP 404)</p>
+                  <p className="mt-0.5 font-mono text-[11.5px] text-crimson">
+                    {(geminiView?.unavailable_models || []).length > 0
+                      ? geminiView!.unavailable_models.join(", ")
+                      : "None blocked"}
+                  </p>
+                </div>
+              </div>
+
+              {diagnosticLogs.slice(0, 3).length > 0 && (
+                <div className="space-y-1.5 border-t border-rule pt-3">
+                  <p className="text-[11px] font-semibold uppercase text-muted">
+                    Latest Real Requests
+                  </p>
+                  {diagnosticLogs.slice(0, 3).map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rule bg-panel/30 px-3 py-1.5 text-[11.5px]"
+                    >
+                      <span className="font-mono text-ink">
+                        {d.provider}/{d.model} · {d.latency_ms}ms · {d.tool_calls_count} tools
+                      </span>
+                      <span className={d.request_status === "ok" ? "text-emerald font-semibold" : "text-crimson font-semibold"}>
+                        {d.request_status}
+                        {d.sanitized_error ? ` — ${d.sanitized_error.slice(0, 80)}` : ""}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1875,7 +2110,7 @@ export function AiStudioView({
                     <Database className="h-3.5 w-3.5" />
                     Inspect Raw Snapshot (Non-AI)
                   </Button>
-                  <Button variant="subtle" size="sm" onClick={discoverLiveModels}>
+                  <Button variant="subtle" size="sm" onClick={() => discoverLiveModels(true)}>
                     <RefreshCw className="h-3.5 w-3.5" />
                     Refresh
                   </Button>

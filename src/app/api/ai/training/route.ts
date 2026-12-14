@@ -4,6 +4,7 @@ import { jsonError, requireApiSession } from "@/lib/api-helpers";
 import {
   disconnectAiProvider,
   listAiProviderViews,
+  repairAndVerifyGeminiModels,
   saveAndVerifyAiProvider,
 } from "@/lib/ai/provider-manager";
 import {
@@ -28,6 +29,7 @@ const trainingSaveSchema = z.object({
     "reset_defaults",
     "save_ai_key",
     "test_capabilities",
+    "repair_models",
     "disconnect_ai_key",
   ]),
   preferred_provider: z.enum(["google_gemini", "groq_ai", "openai_ai"]).optional(),
@@ -44,7 +46,8 @@ const trainingSaveSchema = z.object({
     .optional(),
   allow_groq_backup: z.boolean().optional(),
   allow_paid_fallback: z.boolean().optional(),
-  allow_external_data_sharing: z.boolean().optional(),
+  allow_external_pii_sharing: z.boolean().optional(),
+  allow_external_analytics_sharing: z.boolean().optional(),
   web_grounding_enabled: z.boolean().optional(),
   daily_user_token_limit: z.number().int().min(1000).max(5_000_000).optional(),
   feature_toggles: z
@@ -70,10 +73,14 @@ const trainingSaveSchema = z.object({
   analysis_model: z.string().trim().optional(),
   multimodal_model: z.string().trim().optional(),
   embedding_model: z.string().trim().optional(),
+  preferred_model: z.string().trim().optional(),
+  apply_all_roles: z.boolean().optional(),
   is_backup_enabled: z.boolean().optional(),
   verify_live: z.boolean().optional(),
   test_streaming: z.boolean().optional(),
   test_function_calling: z.boolean().optional(),
+  test_multimodal: z.boolean().optional(),
+  test_embeddings: z.boolean().optional(),
 });
 
 export async function GET() {
@@ -132,6 +139,22 @@ export async function POST(request: Request) {
       });
     }
 
+    if (data.action === "repair_models") {
+      const res = await repairAndVerifyGeminiModels(auth.session, {
+        preferredModel: data.preferred_model,
+        applyAllRoles: data.apply_all_roles ?? true,
+      });
+      const profile = await getAiTrainingProfile(auth.session);
+      return NextResponse.json({
+        ok: res.ok,
+        message: res.message,
+        provider: res.provider,
+        providers: res.providers,
+        repairedModels: res.repairedModels,
+        profile,
+      });
+    }
+
     if (data.action === "save_ai_key" || data.action === "test_capabilities") {
       const pk = data.provider_key || "google_gemini";
       const res = await saveAndVerifyAiProvider(auth.session, {
@@ -146,6 +169,8 @@ export async function POST(request: Request) {
         verify_live: data.action === "test_capabilities" ? true : Boolean(data.verify_live),
         test_streaming: data.test_streaming,
         test_function_calling: data.test_function_calling,
+        test_multimodal: data.test_multimodal,
+        test_embeddings: data.test_embeddings,
       });
 
       const profile = await getAiTrainingProfile(auth.session);
@@ -157,6 +182,8 @@ export async function POST(request: Request) {
         suggestedReplacement: res.suggestedReplacement,
         streamingOk: res.streamingOk,
         functionCallingOk: res.functionCallingOk,
+        multimodalOk: res.multimodalOk,
+        embeddingsOk: res.embeddingsOk,
         profile,
       });
     }
@@ -167,8 +194,10 @@ export async function POST(request: Request) {
       default_personality: data.default_personality ?? existing.default_personality,
       allow_groq_backup: data.allow_groq_backup ?? existing.allow_groq_backup,
       allow_paid_fallback: data.allow_paid_fallback ?? existing.allow_paid_fallback,
-      allow_external_data_sharing:
-        data.allow_external_data_sharing ?? existing.allow_external_data_sharing,
+      allow_external_pii_sharing:
+        data.allow_external_pii_sharing ?? existing.allow_external_pii_sharing,
+      allow_external_analytics_sharing:
+        data.allow_external_analytics_sharing ?? existing.allow_external_analytics_sharing,
       web_grounding_enabled: data.web_grounding_enabled ?? existing.web_grounding_enabled,
       daily_user_token_limit: data.daily_user_token_limit ?? existing.daily_user_token_limit,
       feature_toggles: data.feature_toggles ?? existing.feature_toggles,
@@ -186,7 +215,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({
       profile: saved,
-      message: "KC AI Engine settings & personality saved.",
+      message: "KC AI Engine settings & privacy governance saved.",
     });
   } catch (err) {
     return jsonError(err instanceof Error ? err.message : "Failed to save AI Studio", 400);

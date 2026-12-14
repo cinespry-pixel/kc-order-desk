@@ -567,7 +567,10 @@ export async function executeWorkspaceTool(
   session: SessionContext,
   rawToolName: string,
   args: Record<string, unknown> = {},
-  options?: { allowExternalDataSharing?: boolean }
+  options?: {
+    allowExternalPiiSharing?: boolean;
+    allowExternalAnalyticsSharing?: boolean;
+  }
 ): Promise<{ envelope: ToolEnvelope; trace: AiToolExecutionTrace }> {
   const toolName = TOOL_ALIASES[rawToolName] || rawToolName;
   const start = Date.now();
@@ -607,9 +610,10 @@ export async function executeWorkspaceTool(
     const isMgmt = ["managing_director", "team_lead", "ecommerce_manager"].includes(
       session.user.role_id
     );
-    const externalSharingAllowed = options?.allowExternalDataSharing !== false;
+    const allowExternalAnalytics = options?.allowExternalAnalyticsSharing !== false;
+    const allowExternalPii = options?.allowExternalPiiSharing === true;
     const canSeeCustomerPii =
-      externalSharingAllowed && canViewCustomerContactDetails(session.user.role_id);
+      allowExternalPii && canViewCustomerContactDetails(session.user.role_id);
 
     switch (toolName) {
       case "get_workspace_overview": {
@@ -637,8 +641,8 @@ export async function executeWorkspaceTool(
           overdue_orders: dash.overdue_orders,
           on_hold_orders: dash.on_hold_orders,
           daily_completion_pct: dash.daily_completion_pct,
-          total_order_value: isMgmt ? dash.total_order_value : undefined,
-          average_order_value: isMgmt ? dash.average_order_value : undefined,
+          total_order_value: isMgmt && allowExternalAnalytics ? dash.total_order_value : undefined,
+          average_order_value: isMgmt && allowExternalAnalytics ? dash.average_order_value : undefined,
           open_tasks: tasks.tasks.filter((t) => t.status !== "completed").length,
           marketing_contacts: mkt.total_contacts,
           pending_inbox_replies: mkt.pending_customer_replies,
@@ -669,7 +673,7 @@ export async function executeWorkspaceTool(
           todays_count: todaysOrders.length,
           todays_internal_status_breakdown: byInternal,
           todays_shopify_fulfillment_breakdown: byShopifyFulfillment,
-          todays_value_inr: isMgmt && externalSharingAllowed ? Math.round(revenue) : undefined,
+          todays_value_inr: isMgmt && allowExternalAnalytics ? Math.round(revenue) : undefined,
           sample_orders: todaysOrders.slice(0, 12).map((o) => ({
             order_number: o.shopify_order_number,
             internal_status: o.internal_status,
@@ -706,7 +710,7 @@ export async function executeWorkspaceTool(
             pending_reason_breakdown: dash.pending_reason_breakdown,
           },
           financials_inr:
-            isMgmt && externalSharingAllowed
+            isMgmt && allowExternalAnalytics
               ? {
                   total_order_value: dash.total_order_value,
                   average_order_value: dash.average_order_value,
@@ -746,8 +750,8 @@ export async function executeWorkspaceTool(
           on_hold_orders: dash.on_hold_orders,
           daily_completion_pct: dash.daily_completion_pct,
           aging_buckets: dash.aging_buckets,
-          total_order_value_inr: isMgmt ? dash.total_order_value : undefined,
-          average_order_value_inr: isMgmt ? dash.average_order_value : undefined,
+          total_order_value_inr: isMgmt && allowExternalAnalytics ? dash.total_order_value : undefined,
+          average_order_value_inr: isMgmt && allowExternalAnalytics ? dash.average_order_value : undefined,
         });
       }
 
@@ -772,7 +776,7 @@ export async function executeWorkspaceTool(
             shopify_fulfillment_status: o.shopify_fulfillment_status,
             shopify_payment_status: o.shopify_payment_status,
             priority: o.priority,
-            total_amount: isMgmt && externalSharingAllowed ? o.total_amount : undefined,
+            total_amount: isMgmt && allowExternalAnalytics ? o.total_amount : undefined,
             created_at: o.shopify_created_at,
           })),
         });

@@ -70,9 +70,12 @@ describe("KC Live AI 2.0 — Gemini-First Architecture", () => {
     expect(defaults.preferred_provider).toBe("google_gemini");
     expect(defaults.allow_groq_backup).toBe(false);
     expect(defaults.allow_paid_fallback).toBe(false);
+    expect(defaults.allow_external_pii_sharing).toBe(false);
+    expect(defaults.allow_external_analytics_sharing).toBe(true);
     expect(defaults.default_personality).toBe("auto_adaptive");
     expect(JSON.stringify(defaults)).not.toContain("llama-3.3-70b-versatile");
     expect(JSON.stringify(defaults)).not.toContain("llama-3.1-8b-instant");
+    expect(JSON.stringify(defaults)).not.toContain("gemini-2.5-flash");
   });
 
   it("encrypts & masks API keys cleanly at rest using AES-256-GCM", () => {
@@ -84,11 +87,11 @@ describe("KC Live AI 2.0 — Gemini-First Architecture", () => {
     expect(maskSecretValue(enc)).toBe("AIzaSy••••••7890");
   });
 
-  it("picks recommended Flash/Pro/Embedding Gemini models cleanly without hardcoding", () => {
+  it("ranks gemini-3.5-flash-lite for Default/Fast and gemini-3.5-flash for Analysis/Multimodal cleanly", () => {
     const discovered: DiscoveredAiModel[] = [
       {
-        id: "gemini-2.5-flash",
-        display_name: "Gemini 2.5 Flash",
+        id: "gemini-3.5-flash-lite",
+        display_name: "Gemini 3.5 Flash-Lite",
         provider: "google_gemini",
         capabilities: {
           text_generation: true,
@@ -101,8 +104,8 @@ describe("KC Live AI 2.0 — Gemini-First Architecture", () => {
         is_chat_eligible: true,
       },
       {
-        id: "gemini-2.5-pro",
-        display_name: "Gemini 2.5 Pro",
+        id: "gemini-3.5-flash",
+        display_name: "Gemini 3.5 Flash",
         provider: "google_gemini",
         capabilities: {
           text_generation: true,
@@ -130,8 +133,10 @@ describe("KC Live AI 2.0 — Gemini-First Architecture", () => {
       },
     ];
     const rec = pickRecommendedGeminiModels(discovered);
-    expect(rec.default_model).toBe("gemini-2.5-flash");
-    expect(rec.analysis_model).toBe("gemini-2.5-pro");
+    expect(rec.default_model).toBe("gemini-3.5-flash-lite");
+    expect(rec.fast_model).toBe("gemini-3.5-flash-lite");
+    expect(rec.analysis_model).toBe("gemini-3.5-flash");
+    expect(rec.multimodal_model).toBe("gemini-3.5-flash");
     expect(rec.embedding_model).toBe("gemini-embedding-001");
   });
 

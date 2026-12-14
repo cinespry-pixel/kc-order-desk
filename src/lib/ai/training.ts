@@ -18,7 +18,8 @@ export interface KcAiTrainingProfile {
   default_personality: AiPersonalityMode;
   allow_groq_backup: boolean;
   allow_paid_fallback: boolean;
-  allow_external_data_sharing: boolean;
+  allow_external_pii_sharing: boolean;
+  allow_external_analytics_sharing: boolean;
   web_grounding_enabled: boolean;
   daily_user_token_limit: number;
   feature_toggles: {
@@ -41,7 +42,8 @@ export function buildDefaultKcTrainingProfile(): KcAiTrainingProfile {
     default_personality: "auto_adaptive",
     allow_groq_backup: false,
     allow_paid_fallback: false,
-    allow_external_data_sharing: true,
+    allow_external_pii_sharing: false,
+    allow_external_analytics_sharing: true,
     web_grounding_enabled: false,
     daily_user_token_limit: 120000,
     feature_toggles: {

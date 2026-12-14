@@ -617,8 +617,8 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
       {
         key: "model",
         label: "OpenAI Model",
-        defaultValue: "gpt-4o-mini",
-        placeholder: "gpt-4o-mini",
+        defaultValue: "",
+        placeholder: "Enter OpenAI model ID",
       },
       {
         key: "organization_id",

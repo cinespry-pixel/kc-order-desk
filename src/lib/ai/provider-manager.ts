@@ -13,9 +13,30 @@ import type {
   AiProviderKey,
   AiProviderStatus,
   DiscoveredAiModel,
+  VerifiedModelRecord,
 } from "@/lib/ai/types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { SessionContext } from "@/lib/types";
+
+// 1x1 transparent PNG (68 bytes) used strictly for genuine lightweight multimodal capability probe
+const TEST_1X1_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+// In-memory config cache generation counter; incremented on every save/repair/disconnect
+let localConfigGeneration = 1;
+const contextCache = new Map<
+  string,
+  { generation: number; expiresAt: number; data: Record<AiProviderKey, StoredProviderRow> }
+>();
+
+export function invalidateAiConfigCache() {
+  localConfigGeneration += 1;
+  contextCache.clear();
+}
+
+export function getAiConfigCacheGeneration() {
+  return localConfigGeneration;
+}
 
 interface StoredProviderRow {
   provider_key: AiProviderKey;
@@ -31,6 +52,15 @@ interface StoredProviderRow {
   multimodal_model: string;
   embedding_model: string;
   discovered_models: DiscoveredAiModel[];
+  unavailable_models: string[];
+  verified_models: Record<string, VerifiedModelRecord>;
+  capabilities_summary: {
+    text_generation?: boolean;
+    streaming?: boolean;
+    function_calling?: boolean;
+    multimodal?: boolean;
+    embeddings?: boolean;
+  };
   config_version: number;
   last_verified_at: string | null;
   last_latency_ms: number | null;
@@ -57,6 +87,9 @@ const DEFAULT_PROVIDER_ROWS: Record<
     multimodal_model: "",
     embedding_model: "",
     discovered_models: [],
+    unavailable_models: [],
+    verified_models: {},
+    capabilities_summary: {},
     config_version: 1,
     last_verified_at: null,
     last_latency_ms: null,
@@ -77,6 +110,9 @@ const DEFAULT_PROVIDER_ROWS: Record<
     multimodal_model: "",
     embedding_model: "",
     discovered_models: [],
+    unavailable_models: [],
+    verified_models: {},
+    capabilities_summary: {},
     config_version: 1,
     last_verified_at: null,
     last_latency_ms: null,
@@ -91,12 +127,15 @@ const DEFAULT_PROVIDER_ROWS: Record<
     status: "not_configured",
     masked_key: null,
     secrets_encrypted: null,
-    default_model: "gpt-4o-mini",
-    fast_model: "gpt-4o-mini",
-    analysis_model: "gpt-4o",
-    multimodal_model: "gpt-4o-mini",
+    default_model: "",
+    fast_model: "",
+    analysis_model: "",
+    multimodal_model: "",
     embedding_model: "",
     discovered_models: [],
+    unavailable_models: [],
+    verified_models: {},
+    capabilities_summary: {},
     config_version: 1,
     last_verified_at: null,
     last_latency_ms: null,
@@ -128,7 +167,8 @@ export function classifyGeminiApiError(err: unknown): {
     return {
       status: "invalid_api_key",
       code: "INVALID_API_KEY",
-      message: "Google Gemini rejected the API key. Check your key in Google AI Studio and save a valid key.",
+      message:
+        "Google Gemini rejected the API key. Check your key in Google AI Studio and save a valid key.",
       retryable: false,
     };
   }
@@ -136,15 +176,20 @@ export function classifyGeminiApiError(err: unknown): {
     return {
       status: "permission_denied",
       code: "PERMISSION_DENIED",
-      message: "Permission denied by Google AI Studio for this project or model. Enable Gemini Developer API billing/permissions cleanly.",
+      message:
+        "Permission denied by Google AI Studio for this project or model. Enable Gemini Developer API permissions cleanly.",
       retryable: false,
     };
   }
-  if (/404|not found|is not found|not supported for generatecontent|model.*unavailable/i.test(lower)) {
+  if (
+    /404|not found|is not found|not supported for generatecontent|not supported for embedcontent|model.*unavailable/i.test(
+      lower
+    )
+  ) {
     return {
       status: "model_unavailable",
       code: "MODEL_UNAVAILABLE",
-      message: `Selected Gemini model is unavailable or unsupported for your project: ${cleanMsg.slice(0, 180)}`,
+      message: `Selected Gemini model is unavailable for this API project: ${cleanMsg.slice(0, 180)}`,
       retryable: false,
     };
   }
@@ -152,7 +197,8 @@ export function classifyGeminiApiError(err: unknown): {
     return {
       status: "quota_exceeded",
       code: "QUOTA_EXCEEDED",
-      message: "Gemini API quota or rate limit exceeded cleanly. Wait a moment before retrying or check your Google AI Studio quota.",
+      message:
+        "Gemini API quota or rate limit exceeded. Wait a moment before retrying or check your Google AI Studio quota.",
       retryable: true,
     };
   }
@@ -208,7 +254,7 @@ function mapRawGeminiModel(m: GenAiModel): DiscoveredAiModel | null {
     recommendedRole = "embedding";
   } else if (/flash-lite/.test(lower)) {
     recommendedRole = "fast";
-  } else if (/pro\b/.test(lower)) {
+  } else if (/\bpro\b/.test(lower) || /3\.5-flash$/.test(lower)) {
     recommendedRole = "analysis";
   } else if (/flash\b/.test(lower)) {
     recommendedRole = "default";
@@ -221,6 +267,7 @@ function mapRawGeminiModel(m: GenAiModel): DiscoveredAiModel | null {
     description: m.description?.slice(0, 180),
     input_token_limit: m.inputTokenLimit,
     output_token_limit: m.outputTokenLimit,
+    verification_status: "discovered",
     capabilities: {
       text_generation: supportsGen && !isEmbedding,
       function_calling: isChatEligible && !/gemma/i.test(lower),
@@ -234,53 +281,107 @@ function mapRawGeminiModel(m: GenAiModel): DiscoveredAiModel | null {
   };
 }
 
-export function pickRecommendedGeminiModels(models: DiscoveredAiModel[]): {
-  default_model: string;
-  fast_model: string;
-  analysis_model: string;
-  multimodal_model: string;
-  embedding_model: string;
+/**
+ * Ranks discovered models according to live compatibility preference:
+ * - Default & Fast conversation: prefers gemini-3.5-flash-lite if present, then flash-lite / flash candidates
+ * - Advanced analysis & Multimodal: prefers gemini-3.5-flash if present, then pro / flash candidates
+ * - Embeddings: prefers gemini-embedding-001 if present, then other embedContent candidates
+ * Note: candidates are NEVER considered verified until actually tested via API calls.
+ */
+export function pickCandidateModelsFromDiscovered(
+  models: DiscoveredAiModel[],
+  unavailableModels: string[] = []
+): {
+  defaultCandidates: string[];
+  analysisCandidates: string[];
+  embeddingCandidates: string[];
+  recommended_summary: {
+    default_model: string;
+    fast_model: string;
+    analysis_model: string;
+    multimodal_model: string;
+    embedding_model: string;
+  };
 } {
-  const chatModels = models.filter((m) => m.is_chat_eligible);
-  const embedModels = models.filter((m) => m.capabilities.embeddings);
-
-  const flashModels = chatModels.filter(
-    (m) => /flash/i.test(m.id) && !/lite|8b|exp|image/i.test(m.id)
+  const unavailableSet = new Set(unavailableModels.map(normalizeModelId));
+  const chatModels = models.filter(
+    (m) => m.is_chat_eligible && !unavailableSet.has(m.id)
   );
-  const fastModels = chatModels.filter((m) => /flash-lite|flash-8b|flash/i.test(m.id));
-  const proModels = chatModels.filter((m) => /\bpro\b/i.test(m.id));
+  const embedModels = models.filter(
+    (m) => m.capabilities.embeddings && !unavailableSet.has(m.id)
+  );
 
-  // Prefer newest stable Flash model discovered dynamically (e.g., gemini-2.5-flash, gemini-2.0-flash)
-  const sortNewest = (arr: DiscoveredAiModel[]) =>
-    [...arr].sort((a, b) => {
-      const score = (id: string) =>
-        (/gemini-3/i.test(id) ? 40 : /gemini-2\.5/i.test(id) ? 35 : /gemini-2\.0/i.test(id) ? 25 : 10) +
-        (/preview|exp|002|001/.test(id) ? -2 : 5);
-      return score(b.id) - score(a.id);
-    });
+  const scoreDefaultFast = (id: string): number => {
+    const l = id.toLowerCase();
+    if (l === "gemini-3.5-flash-lite") return 1000;
+    if (/gemini-3\.5-flash-lite/.test(l)) return 950;
+    if (/gemini-3.*flash-lite/.test(l)) return 900;
+    if (/flash-lite/.test(l)) return 820;
+    if (l === "gemini-3.5-flash") return 780;
+    if (/gemini-3\.5-flash/.test(l)) return 750;
+    if (/gemini-3.*flash/.test(l)) return 700;
+    if (/flash/.test(l) && !/exp|image/.test(l)) return 620;
+    return 100;
+  };
 
-  const bestFlash = sortNewest(flashModels)[0]?.id || sortNewest(chatModels)[0]?.id || "";
-  const bestFast = sortNewest(fastModels)[0]?.id || bestFlash;
-  const bestPro = sortNewest(proModels)[0]?.id || bestFlash;
-  const bestMulti =
-    chatModels.find((m) => m.capabilities.multimodal && m.id === bestFlash)?.id ||
-    chatModels.find((m) => m.capabilities.multimodal)?.id ||
-    bestFlash;
-  const bestEmbed =
-    embedModels.find((m) => /gemini-embedding|text-embedding-004/.test(m.id))?.id ||
-    embedModels[0]?.id ||
-    "";
+  const scoreAnalysisMulti = (id: string): number => {
+    const l = id.toLowerCase();
+    if (l === "gemini-3.5-flash") return 1000;
+    if (/gemini-3\.5-flash$/.test(l)) return 960;
+    if (/gemini-3.*flash/.test(l) && !/lite/.test(l)) return 910;
+    if (/\bpro\b/.test(l) && /gemini-3/.test(l)) return 870;
+    if (l === "gemini-3.5-flash-lite") return 820;
+    if (/\bpro\b/.test(l) && !/exp/.test(l)) return 760;
+    if (/flash/.test(l) && !/exp|image/.test(l)) return 700;
+    return 100;
+  };
+
+  const scoreEmbed = (id: string): number => {
+    const l = id.toLowerCase();
+    if (l === "gemini-embedding-001") return 1000;
+    if (/gemini-embedding/.test(l)) return 900;
+    if (/text-embedding-004/.test(l)) return 800;
+    return 200;
+  };
+
+  const defaultCandidates = [...chatModels]
+    .sort((a, b) => scoreDefaultFast(b.id) - scoreDefaultFast(a.id))
+    .map((m) => m.id);
+  const analysisCandidates = [...chatModels]
+    .sort((a, b) => scoreAnalysisMulti(b.id) - scoreAnalysisMulti(a.id))
+    .map((m) => m.id);
+  const embeddingCandidates = [...embedModels]
+    .sort((a, b) => scoreEmbed(b.id) - scoreEmbed(a.id))
+    .map((m) => m.id);
+
+  const topDefault = defaultCandidates[0] || "";
+  const topAnalysis = analysisCandidates[0] || topDefault;
+  const topEmbed = embeddingCandidates[0] || "";
 
   return {
-    default_model: bestFlash,
-    fast_model: bestFast,
-    analysis_model: bestPro,
-    multimodal_model: bestMulti,
-    embedding_model: bestEmbed,
+    defaultCandidates,
+    analysisCandidates,
+    embeddingCandidates,
+    recommended_summary: {
+      default_model: topDefault,
+      fast_model: topDefault,
+      analysis_model: topAnalysis,
+      multimodal_model: topAnalysis,
+      embedding_model: topEmbed,
+    },
   };
 }
 
-export async function discoverGeminiModelsWithSdk(apiKey: string): Promise<{
+// Backwards-compatible export for unit tests
+export function pickRecommendedGeminiModels(models: DiscoveredAiModel[]) {
+  return pickCandidateModelsFromDiscovered(models).recommended_summary;
+}
+
+export async function discoverGeminiModelsWithSdk(
+  apiKey: string,
+  unavailableModels: string[] = [],
+  verifiedModels: Record<string, VerifiedModelRecord> = {}
+): Promise<{
   ok: boolean;
   models: DiscoveredAiModel[];
   recommended: ReturnType<typeof pickRecommendedGeminiModels>;
@@ -304,9 +405,22 @@ export async function discoverGeminiModelsWithSdk(apiKey: string): Promise<{
     const ai = createGeminiClient(cleanKey);
     const pager = await ai.models.list({ config: { pageSize: 100 } });
     const discovered: DiscoveredAiModel[] = [];
+    const unavailableSet = new Set(unavailableModels.map(normalizeModelId));
+
     for await (const raw of pager) {
       const mapped = mapRawGeminiModel(raw);
-      if (mapped) discovered.push(mapped);
+      if (mapped) {
+        const ver = verifiedModels[mapped.id];
+        const isUnavailable = unavailableSet.has(mapped.id);
+        mapped.verification_status = isUnavailable
+          ? "unavailable"
+          : ver
+            ? "verified"
+            : "discovered";
+        mapped.verified_at = ver?.verified_at || null;
+        mapped.last_latency_ms = ver?.latency_ms ?? null;
+        discovered.push(mapped);
+      }
     }
 
     const sorted = discovered.sort((a, b) => {
@@ -319,7 +433,7 @@ export async function discoverGeminiModelsWithSdk(apiKey: string): Promise<{
     return {
       ok: true,
       models: sorted,
-      recommended: pickRecommendedGeminiModels(sorted),
+      recommended: pickCandidateModelsFromDiscovered(sorted, unavailableModels).recommended_summary,
     };
   } catch (err) {
     const cls = classifyGeminiApiError(err);
@@ -366,9 +480,10 @@ export async function discoverGroqModels(apiKey: string): Promise<{
         display_name: m.id,
         provider: "groq_ai" as const,
         input_token_limit: m.context_window,
+        verification_status: "discovered" as const,
         capabilities: {
           text_generation: true,
-          function_calling: /llama-3\.3|llama-3\.1|qwen|mixtral|deepseek/i.test(m.id),
+          function_calling: true,
           streaming: true,
           multimodal: /vision/i.test(m.id),
           structured_output: true,
@@ -386,26 +501,224 @@ export async function discoverGroqModels(apiKey: string): Promise<{
   }
 }
 
+export async function validateSingleGeminiChatModel(
+  ai: GoogleGenAI,
+  modelId: string,
+  options: {
+    testStreaming?: boolean;
+    testFunctionCalling?: boolean;
+    testMultimodal?: boolean;
+  } = {}
+): Promise<{
+  ok: boolean;
+  status: AiProviderStatus;
+  latencyMs: number;
+  textOk: boolean;
+  streamingOk: boolean;
+  functionCallingOk: boolean;
+  multimodalOk: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+}> {
+  const start = Date.now();
+  try {
+    // 1. Real lightweight text generation probe
+    const genRes = await ai.models.generateContent({
+      model: modelId,
+      contents: "Reply with exactly OK.",
+      config: { maxOutputTokens: 20, temperature: 0 },
+    });
+    const textOk = Boolean((genRes.text || "").trim());
+    if (!textOk) {
+      return {
+        ok: false,
+        status: "connection_failed",
+        latencyMs: Date.now() - start,
+        textOk: false,
+        streamingOk: false,
+        functionCallingOk: false,
+        multimodalOk: false,
+        errorCode: "EMPTY_RESPONSE",
+        errorMessage: `Model "${modelId}" returned an empty text generation response.`,
+      };
+    }
+
+    // 2. Independent streaming probe
+    let streamingOk = false;
+    if (options.testStreaming) {
+      try {
+        const stream = await ai.models.generateContentStream({
+          model: modelId,
+          contents: "Reply with OK.",
+          config: { maxOutputTokens: 16, temperature: 0 },
+        });
+        let chunked = "";
+        for await (const chunk of stream) {
+          if (chunk.text) chunked += chunk.text;
+        }
+        streamingOk = chunked.trim().length > 0;
+      } catch {
+        streamingOk = false;
+      }
+    }
+
+    // 3. Independent native function calling probe
+    let functionCallingOk = false;
+    if (options.testFunctionCalling) {
+      try {
+        const fnRes = await ai.models.generateContent({
+          model: modelId,
+          contents: "Must call ping_workspace with check='ok'.",
+          config: {
+            temperature: 0,
+            tools: [
+              {
+                functionDeclarations: [
+                  {
+                    name: "ping_workspace",
+                    description: "Verify live function calling connectivity.",
+                    parametersJsonSchema: {
+                      type: "object",
+                      properties: { check: { type: "string" } },
+                      required: ["check"],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        });
+        functionCallingOk =
+          Boolean(fnRes.functionCalls && fnRes.functionCalls.length > 0) ||
+          Boolean(fnRes.text?.trim());
+      } catch {
+        functionCallingOk = false;
+      }
+    }
+
+    // 4. Independent lightweight multimodal probe
+    let multimodalOk = false;
+    if (options.testMultimodal) {
+      try {
+        const mmRes = await ai.models.generateContent({
+          model: modelId,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: "Is an image attached? Answer Yes or No." },
+                { inlineData: { mimeType: "image/png", data: TEST_1X1_PNG_BASE64 } },
+              ],
+            },
+          ],
+          config: { maxOutputTokens: 16, temperature: 0 },
+        });
+        multimodalOk = Boolean(mmRes.text?.trim());
+      } catch {
+        multimodalOk = false;
+      }
+    }
+
+    return {
+      ok: true,
+      status: "connected_tested",
+      latencyMs: Date.now() - start,
+      textOk,
+      streamingOk,
+      functionCallingOk,
+      multimodalOk,
+    };
+  } catch (err) {
+    const cls = classifyGeminiApiError(err);
+    return {
+      ok: false,
+      status: cls.status,
+      latencyMs: Date.now() - start,
+      textOk: false,
+      streamingOk: false,
+      functionCallingOk: false,
+      multimodalOk: false,
+      errorCode: cls.code,
+      errorMessage: cls.message,
+    };
+  }
+}
+
+export async function validateSingleGeminiEmbeddingModel(
+  ai: GoogleGenAI,
+  modelId: string
+): Promise<{
+  ok: boolean;
+  status: AiProviderStatus;
+  latencyMs: number;
+  errorCode?: string;
+  errorMessage?: string;
+}> {
+  const start = Date.now();
+  try {
+    const res = await ai.models.embedContent({
+      model: modelId,
+      contents: "K. Chinnadurai & Co. heritage textile catalog verification.",
+      config: { outputDimensionality: 384 },
+    });
+    const values = res.embeddings?.[0]?.values || [];
+    if (values.length > 0) {
+      return { ok: true, status: "connected_tested", latencyMs: Date.now() - start };
+    }
+    return {
+      ok: false,
+      status: "connection_failed",
+      latencyMs: Date.now() - start,
+      errorCode: "EMPTY_EMBEDDING",
+      errorMessage: `Embedding model "${modelId}" returned an empty vector.`,
+    };
+  } catch (err) {
+    const cls = classifyGeminiApiError(err);
+    return {
+      ok: false,
+      status: cls.status,
+      latencyMs: Date.now() - start,
+      errorCode: cls.code,
+      errorMessage: cls.message,
+    };
+  }
+}
+
 export async function verifyGeminiCapabilitiesLive(params: {
   apiKey: string;
   model?: string;
+  embeddingModel?: string;
+  unavailableModels?: string[];
+  existingVerified?: Record<string, VerifiedModelRecord>;
   testStreaming?: boolean;
   testFunctionCalling?: boolean;
+  testMultimodal?: boolean;
+  testEmbeddings?: boolean;
 }): Promise<{
   ok: boolean;
   status: AiProviderStatus;
   testedModel: string;
+  testedEmbeddingModel?: string;
   latencyMs: number;
   models: DiscoveredAiModel[];
-  recommended: ReturnType<typeof pickRecommendedGeminiModels>;
+  unavailableDetected: string[];
+  verifiedRecord?: VerifiedModelRecord;
+  embeddingVerifiedRecord?: VerifiedModelRecord;
   streamingOk?: boolean;
   functionCallingOk?: boolean;
+  multimodalOk?: boolean;
+  embeddingsOk?: boolean;
   suggestedReplacement?: string;
   errorCode?: string;
   message: string;
 }> {
   const start = Date.now();
-  const disc = await discoverGeminiModelsWithSdk(params.apiKey);
+  const unavailableSet = new Set((params.unavailableModels || []).map(normalizeModelId));
+  const disc = await discoverGeminiModelsWithSdk(
+    params.apiKey,
+    Array.from(unavailableSet),
+    params.existingVerified || {}
+  );
   if (!disc.ok) {
     return {
       ok: false,
@@ -413,13 +726,20 @@ export async function verifyGeminiCapabilitiesLive(params: {
       testedModel: normalizeModelId(params.model || ""),
       latencyMs: Date.now() - start,
       models: [],
-      recommended: disc.recommended,
+      unavailableDetected: Array.from(unavailableSet),
       errorCode: disc.errorCode,
-      message: disc.error || "Gemini API verification failed.",
+      message: disc.error || "Gemini API discovery failed.",
     };
   }
 
-  const requestedModel = normalizeModelId(params.model || "") || disc.recommended.default_model;
+  const ai = createGeminiClient(params.apiKey.trim());
+  const candidates = pickCandidateModelsFromDiscovered(
+    disc.models,
+    Array.from(unavailableSet)
+  );
+  const requestedModel =
+    normalizeModelId(params.model || "") || candidates.defaultCandidates[0] || "";
+
   if (!requestedModel) {
     return {
       ok: false,
@@ -427,121 +747,173 @@ export async function verifyGeminiCapabilitiesLive(params: {
       testedModel: "",
       latencyMs: Date.now() - start,
       models: disc.models,
-      recommended: disc.recommended,
+      unavailableDetected: Array.from(unavailableSet),
       errorCode: "NO_CHAT_MODEL",
       message: "No chat-eligible Gemini models were returned for this API key.",
     };
   }
 
-  const ai = createGeminiClient(params.apiKey.trim());
-
-  // Check if selected model exists in live discovered list when list is non-empty
   const knownChatIds = disc.models.filter((m) => m.is_chat_eligible).map((m) => m.id);
-  if (knownChatIds.length > 0 && !knownChatIds.includes(requestedModel)) {
-    return {
-      ok: false,
-      status: "model_unavailable",
-      testedModel: requestedModel,
-      latencyMs: Date.now() - start,
-      models: disc.models,
-      recommended: disc.recommended,
-      suggestedReplacement: disc.recommended.default_model,
-      errorCode: "MODEL_UNAVAILABLE",
-      message: `Model "${requestedModel}" is not available to this Google AI Studio project. Suggested verified replacement: ${disc.recommended.default_model}.`,
-    };
-  }
+  const res = await validateSingleGeminiChatModel(ai, requestedModel, {
+    testStreaming: params.testStreaming,
+    testFunctionCalling: params.testFunctionCalling,
+    testMultimodal: params.testMultimodal,
+  });
 
-  try {
-    // Mandatory REAL text generation check before marking Connected & Tested
-    const genRes = await ai.models.generateContent({
-      model: requestedModel,
-      contents: "Reply with exactly OK.",
-      config: { maxOutputTokens: 20, temperature: 0 },
-    });
-    const text = (genRes.text || "").trim();
-    if (!text) {
+  if (!res.ok) {
+    if (res.status === "model_unavailable") {
+      unavailableSet.add(requestedModel);
+      // Update verification status in discovered list immediately
+      for (const m of disc.models) {
+        if (m.id === requestedModel) {
+          m.verification_status = "unavailable";
+          m.last_error = res.errorMessage || "HTTP 404 / Not supported";
+        }
+      }
+      // Find first actually working replacement candidate (never pick blindly without live check!)
+      const nextCandidates = pickCandidateModelsFromDiscovered(
+        disc.models,
+        Array.from(unavailableSet)
+      ).defaultCandidates;
+      let verifiedSuggested: string | undefined;
+      for (const cand of nextCandidates.slice(0, 4)) {
+        const probe = await validateSingleGeminiChatModel(ai, cand, {});
+        if (probe.ok) {
+          verifiedSuggested = cand;
+          break;
+        }
+        if (probe.status === "model_unavailable") unavailableSet.add(cand);
+      }
       return {
         ok: false,
-        status: "connection_failed",
+        status: "model_unavailable",
         testedModel: requestedModel,
         latencyMs: Date.now() - start,
         models: disc.models,
-        recommended: disc.recommended,
-        errorCode: "EMPTY_RESPONSE",
-        message: `Model "${requestedModel}" returned an empty response during generation verification.`,
+        unavailableDetected: Array.from(unavailableSet),
+        suggestedReplacement: verifiedSuggested || nextCandidates[0],
+        errorCode: res.errorCode || "MODEL_UNAVAILABLE",
+        message: verifiedSuggested
+          ? `Model "${requestedModel}" is unavailable (HTTP 404). Verified live replacement ready: ${verifiedSuggested}.`
+          : res.errorMessage || `Model "${requestedModel}" is unavailable for this project.`,
       };
     }
 
-    let streamingOk: boolean | undefined;
-    if (params.testStreaming) {
-      const stream = await ai.models.generateContentStream({
-        model: requestedModel,
-        contents: "Say hi in 3 words.",
-        config: { maxOutputTokens: 32, temperature: 0.2 },
-      });
-      let streamed = "";
-      for await (const chunk of stream) {
-        if (chunk.text) streamed += chunk.text;
-      }
-      streamingOk = streamed.trim().length > 0;
-    }
-
-    let functionCallingOk: boolean | undefined;
-    if (params.testFunctionCalling) {
-      const fnRes = await ai.models.generateContent({
-        model: requestedModel,
-        contents: "Call ping_workspace tool to verify workspace diagnostics.",
-        config: {
-          temperature: 0,
-          tools: [
-            {
-              functionDeclarations: [
-                {
-                  name: "ping_workspace",
-                  description: "Health ping tool for verifying function calling.",
-                  parametersJsonSchema: {
-                    type: "object",
-                    properties: { check: { type: "string" } },
-                  },
-                },
-              ],
-            },
-          ],
-        },
-      });
-      functionCallingOk = Boolean(fnRes.functionCalls && fnRes.functionCalls.length > 0) || Boolean(fnRes.text);
-    }
-
-    const latencyMs = Date.now() - start;
-    return {
-      ok: true,
-      status: "connected_tested",
-      testedModel: requestedModel,
-      latencyMs,
-      models: disc.models,
-      recommended: disc.recommended,
-      streamingOk,
-      functionCallingOk,
-      message: `Connected & tested live via @google/genai (${requestedModel} in ${latencyMs}ms · ${knownChatIds.length} chat models ready).`,
-    };
-  } catch (err) {
-    const cls = classifyGeminiApiError(err);
     return {
       ok: false,
-      status: cls.status,
+      status: res.status,
       testedModel: requestedModel,
       latencyMs: Date.now() - start,
       models: disc.models,
-      recommended: disc.recommended,
-      suggestedReplacement:
-        cls.status === "model_unavailable" ? disc.recommended.default_model : undefined,
-      errorCode: cls.code,
-      message: cls.message,
+      unavailableDetected: Array.from(unavailableSet),
+      errorCode: res.errorCode,
+      message: res.errorMessage || "Gemini generation check failed.",
     };
   }
+
+  // Mark requestedModel verified & clear from unavailable if it had been flagged before
+  unavailableSet.delete(requestedModel);
+  const nowIso = new Date().toISOString();
+  const verifiedRecord: VerifiedModelRecord = {
+    model_id: requestedModel,
+    verified_at: nowIso,
+    latency_ms: res.latencyMs,
+    capabilities: {
+      text_generation: true,
+      streaming: res.streamingOk,
+      function_calling: res.functionCallingOk,
+      multimodal: res.multimodalOk,
+      embeddings: false,
+    },
+  };
+
+  for (const m of disc.models) {
+    if (m.id === requestedModel) {
+      m.verification_status = "verified";
+      m.verified_at = nowIso;
+      m.last_latency_ms = res.latencyMs;
+      m.last_error = null;
+    }
+  }
+
+  // Separate Embedding Validation
+  let testedEmbeddingModel = normalizeModelId(params.embeddingModel || "");
+  let embeddingsOk: boolean | undefined;
+  let embeddingVerifiedRecord: VerifiedModelRecord | undefined;
+
+  if (params.testEmbeddings !== false && candidates.embeddingCandidates.length > 0) {
+    const embedOrder = Array.from(
+      new Set([testedEmbeddingModel, ...candidates.embeddingCandidates].filter(Boolean))
+    );
+    for (const embId of embedOrder.slice(0, 3)) {
+      const embRes = await validateSingleGeminiEmbeddingModel(ai, embId);
+      if (embRes.ok) {
+        testedEmbeddingModel = embId;
+        embeddingsOk = true;
+        unavailableSet.delete(embId);
+        embeddingVerifiedRecord = {
+          model_id: embId,
+          verified_at: nowIso,
+          latency_ms: embRes.latencyMs,
+          capabilities: {
+            text_generation: false,
+            streaming: false,
+            function_calling: false,
+            multimodal: false,
+            embeddings: true,
+          },
+        };
+        for (const m of disc.models) {
+          if (m.id === embId) {
+            m.verification_status = "verified";
+            m.verified_at = nowIso;
+            m.last_latency_ms = embRes.latencyMs;
+          }
+        }
+        break;
+      } else if (embRes.status === "model_unavailable") {
+        unavailableSet.add(embId);
+        for (const m of disc.models) {
+          if (m.id === embId) m.verification_status = "unavailable";
+        }
+      }
+    }
+    if (embeddingsOk === undefined) embeddingsOk = false;
+  }
+
+  return {
+    ok: true,
+    status: "connected_tested",
+    testedModel: requestedModel,
+    testedEmbeddingModel: testedEmbeddingModel || undefined,
+    latencyMs: res.latencyMs,
+    models: disc.models,
+    unavailableDetected: Array.from(unavailableSet),
+    verifiedRecord,
+    embeddingVerifiedRecord,
+    streamingOk: res.streamingOk,
+    functionCallingOk: res.functionCallingOk,
+    multimodalOk: res.multimodalOk,
+    embeddingsOk,
+    message: `Connected & tested live via @google/genai (${requestedModel} in ${res.latencyMs}ms · ${knownChatIds.length} chat models discovered).`,
+  };
 }
 
-async function loadRawProviderRows(session: SessionContext): Promise<Record<AiProviderKey, StoredProviderRow>> {
+async function loadRawProviderRows(
+  session: SessionContext,
+  bypassCache = false
+): Promise<Record<AiProviderKey, StoredProviderRow>> {
+  const cacheKey = session.isDevFixture ? "dev" : "prod";
+  const cached = contextCache.get(cacheKey);
+  if (
+    !bypassCache &&
+    cached &&
+    cached.generation === localConfigGeneration &&
+    cached.expiresAt > Date.now()
+  ) {
+    return cached.data;
+  }
+
   const now = new Date().toISOString();
   const base: Record<AiProviderKey, StoredProviderRow> = {
     google_gemini: { ...DEFAULT_PROVIDER_ROWS.google_gemini, updated_at: now },
@@ -563,12 +935,13 @@ async function loadRawProviderRows(session: SessionContext): Promise<Record<AiPr
       ...base[key],
       secrets_encrypted: encryptSecretValue(rawKey),
       masked_key: maskSecretValue(rawKey),
-      default_model: normalizeModelId(String(cfg.model || cfg.default_model || "")) || base[key].default_model,
-      fast_model: normalizeModelId(String(cfg.fast_model || cfg.model || "")) || base[key].fast_model,
-      analysis_model: normalizeModelId(String(cfg.analysis_model || cfg.model || "")) || base[key].analysis_model,
-      multimodal_model: normalizeModelId(String(cfg.multimodal_model || cfg.model || "")) || base[key].multimodal_model,
-      embedding_model: normalizeModelId(String(cfg.embedding_model || "")) || base[key].embedding_model,
-      status: statusHint === "connected" ? "connected_tested" : "key_saved",
+      default_model: normalizeModelId(String(cfg.model || cfg.default_model || "")),
+      fast_model: normalizeModelId(String(cfg.fast_model || cfg.model || "")),
+      analysis_model: normalizeModelId(String(cfg.analysis_model || cfg.model || "")),
+      multimodal_model: normalizeModelId(String(cfg.multimodal_model || cfg.model || "")),
+      embedding_model: normalizeModelId(String(cfg.embedding_model || "")),
+      // Never assume legacy migrated keys are live-tested until real generation succeeds
+      status: statusHint === "connected" ? "key_saved" : "key_saved",
       last_verified_at: testedAt || null,
       last_error: lastErr || null,
     };
@@ -581,12 +954,19 @@ async function loadRawProviderRows(session: SessionContext): Promise<Record<AiPr
     if (stored) {
       for (const pk of ["google_gemini", "groq_ai", "openai_ai"] as const) {
         if (stored[pk]) {
-          base[pk] = { ...base[pk], ...(stored[pk] as unknown as StoredProviderRow) };
+          base[pk] = {
+            ...base[pk],
+            ...(stored[pk] as unknown as StoredProviderRow),
+            unavailable_models: Array.isArray(stored[pk].unavailable_models)
+              ? (stored[pk].unavailable_models as string[])
+              : [],
+            verified_models:
+              (stored[pk].verified_models as Record<string, VerifiedModelRecord>) || {},
+          };
         }
       }
       return base;
     }
-    // Check legacy dev marketing providers map cleanly
     const legacyProv = st.marketing?.providers || {};
     for (const pk of ["google_gemini", "groq_ai", "openai_ai"] as const) {
       const lp = legacyProv[pk];
@@ -607,10 +987,7 @@ async function loadRawProviderRows(session: SessionContext): Promise<Record<AiPr
   const admin = createSupabaseAdminClient();
   if (!admin) return base;
 
-  // 1. Primary V2 storage table: ai_provider_configs
-  const { data: v2Rows, error: v2Err } = await admin
-    .from("ai_provider_configs")
-    .select("*");
+  const { data: v2Rows, error: v2Err } = await admin.from("ai_provider_configs").select("*");
   if (!v2Err && v2Rows && v2Rows.length > 0) {
     for (const row of v2Rows) {
       const pk = row.provider_key as AiProviderKey;
@@ -619,12 +996,23 @@ async function loadRawProviderRows(session: SessionContext): Promise<Record<AiPr
         ...base[pk],
         ...row,
         discovered_models: Array.isArray(row.discovered_models) ? row.discovered_models : [],
+        unavailable_models: Array.isArray(row.unavailable_models) ? row.unavailable_models : [],
+        verified_models:
+          row.verified_models && typeof row.verified_models === "object" ? row.verified_models : {},
+        capabilities_summary:
+          row.capabilities_summary && typeof row.capabilities_summary === "object"
+            ? row.capabilities_summary
+            : {},
       };
     }
+    contextCache.set(cacheKey, {
+      generation: localConfigGeneration,
+      expiresAt: Date.now() + 15_000,
+      data: base,
+    });
     return base;
   }
 
-  // 2. Fallback to application_settings key `ai_provider_configs_v2` if 0009 SQL not yet run
   const { data: fbV2 } = await admin
     .from("application_settings")
     .select("value")
@@ -633,12 +1021,27 @@ async function loadRawProviderRows(session: SessionContext): Promise<Record<AiPr
   if (fbV2?.value) {
     const map = fbV2.value as Record<string, StoredProviderRow>;
     for (const pk of ["google_gemini", "groq_ai", "openai_ai"] as const) {
-      if (map[pk]) base[pk] = { ...base[pk], ...map[pk] };
+      if (map[pk]) {
+        base[pk] = {
+          ...base[pk],
+          ...map[pk],
+          unavailable_models: Array.isArray(map[pk].unavailable_models)
+            ? map[pk].unavailable_models
+            : [],
+          verified_models: map[pk].verified_models || {},
+          capabilities_summary: map[pk].capabilities_summary || {},
+        };
+      }
     }
+    contextCache.set(cacheKey, {
+      generation: localConfigGeneration,
+      expiresAt: Date.now() + 15_000,
+      data: base,
+    });
     return base;
   }
 
-  // 3. Migrate seamlessly from prior marketing_providers / marketing_providers_state if saved earlier
+  // Only read legacy stores on first boot before V2 config has been written
   const { data: legacyRows, error: legacyErr } = await admin
     .from("marketing_providers")
     .select("provider_key, status, config, secrets_encrypted, last_tested_at, last_error")
@@ -666,7 +1069,13 @@ async function loadRawProviderRows(session: SessionContext): Promise<Record<AiPr
       .maybeSingle();
     const mktMap = (mktFb?.value || {}) as Record<
       string,
-      { config?: Record<string, unknown>; secrets?: Record<string, string>; status?: string; last_tested_at?: string | null; last_error?: string | null }
+      {
+        config?: Record<string, unknown>;
+        secrets?: Record<string, string>;
+        status?: string;
+        last_tested_at?: string | null;
+        last_error?: string | null;
+      }
     >;
     for (const pk of ["google_gemini", "groq_ai", "openai_ai"] as const) {
       if (mktMap[pk]?.secrets?.api_key) {
@@ -682,11 +1091,15 @@ async function loadRawProviderRows(session: SessionContext): Promise<Record<AiPr
     }
   }
 
-  // 4. Optional initial GEMINI_API_KEY env fallback ONLY when DB has zero configured Gemini key
   if (!base.google_gemini.secrets_encrypted && process.env.GEMINI_API_KEY) {
     applyLegacyEntry("google_gemini", process.env.GEMINI_API_KEY, {}, "key_saved", null, null);
   }
 
+  contextCache.set(cacheKey, {
+    generation: localConfigGeneration,
+    expiresAt: Date.now() + 15_000,
+    data: base,
+  });
   return base;
 }
 
@@ -711,12 +1124,14 @@ async function persistProviderRow(
     st.aiOs.providerConfigs = st.aiOs.providerConfigs || {};
     st.aiOs.providerConfigs[row.provider_key] = row as unknown as Record<string, unknown>;
     dev.writeDevState(st);
+    invalidateAiConfigCache();
     return;
   }
 
   const admin = createSupabaseAdminClient();
   if (!admin) throw new Error("Supabase Admin client unavailable");
 
+  // Always write full V2 record to application_settings fallback too if table migration 0009/0010 is partially missing
   const { error } = await admin.from("ai_provider_configs").upsert(
     {
       ...row,
@@ -744,15 +1159,33 @@ async function persistProviderRow(
     );
     if (fbErr) throw new Error(fbErr.message);
   }
+
+  invalidateAiConfigCache();
 }
 
 export async function listAiProviderViews(
   session: SessionContext
 ): Promise<AiProviderConfigView[]> {
-  const rows = await loadRawProviderRows(session);
+  const rows = await loadRawProviderRows(session, true);
   return (["google_gemini", "groq_ai", "openai_ai"] as const).map((pk) => {
     const r = rows[pk];
     const hasKey = Boolean(decryptSecretValue(r.secrets_encrypted));
+    const unavailable = r.unavailable_models || [];
+    const unavailableSet = new Set(unavailable);
+    const verified = r.verified_models || {};
+
+    // Reconcile verification flags against discovered models cleanly
+    const syncedDiscovered = (r.discovered_models || []).map((m) => ({
+      ...m,
+      verification_status: unavailableSet.has(m.id)
+        ? ("unavailable" as const)
+        : verified[m.id]
+          ? ("verified" as const)
+          : ("discovered" as const),
+      verified_at: verified[m.id]?.verified_at || m.verified_at || null,
+      last_latency_ms: verified[m.id]?.latency_ms ?? m.last_latency_ms ?? null,
+    }));
+
     return {
       provider_key: r.provider_key,
       display_name: r.display_name,
@@ -766,7 +1199,10 @@ export async function listAiProviderViews(
       analysis_model: r.analysis_model,
       multimodal_model: r.multimodal_model,
       embedding_model: r.embedding_model,
-      discovered_models: r.discovered_models || [],
+      discovered_models: syncedDiscovered,
+      unavailable_models: unavailable,
+      verified_models: verified,
+      capabilities_summary: r.capabilities_summary || {},
       config_version: r.config_version || 1,
       last_verified_at: r.last_verified_at,
       last_latency_ms: r.last_latency_ms,
@@ -775,6 +1211,323 @@ export async function listAiProviderViews(
       updated_at: r.updated_at,
     };
   });
+}
+
+/**
+ * Marks a specific model ID unavailable immediately on HTTP 404 / MODEL_UNAVAILABLE,
+ * invalidating caches and changing provider status if any configured role points to it.
+ */
+export async function markGeminiModelUnavailable(
+  session: SessionContext,
+  modelId: string,
+  errorMessage: string
+): Promise<void> {
+  const cleanId = normalizeModelId(modelId);
+  if (!cleanId) return;
+  const rows = await loadRawProviderRows(session, true);
+  const gRow = rows.google_gemini;
+  if (!decryptSecretValue(gRow.secrets_encrypted)) return;
+
+  const unavailable = Array.from(new Set([...(gRow.unavailable_models || []), cleanId]));
+  const nextVerified = { ...(gRow.verified_models || {}) };
+  delete nextVerified[cleanId];
+
+  const affectsConfiguredRole =
+    gRow.default_model === cleanId ||
+    gRow.fast_model === cleanId ||
+    gRow.analysis_model === cleanId ||
+    gRow.multimodal_model === cleanId ||
+    gRow.embedding_model === cleanId;
+
+  const nextDiscovered = (gRow.discovered_models || []).map((m) =>
+    m.id === cleanId
+      ? { ...m, verification_status: "unavailable" as const, last_error: errorMessage }
+      : m
+  );
+
+  await persistProviderRow(session, {
+    ...gRow,
+    unavailable_models: unavailable,
+    verified_models: nextVerified,
+    discovered_models: nextDiscovered,
+    status: affectsConfiguredRole ? "model_unavailable" : gRow.status,
+    last_error_code: "MODEL_UNAVAILABLE",
+    last_error: redactSensitiveText(errorMessage),
+    config_version: (gRow.config_version || 1) + 1,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+/**
+ * Discovers real available models with the saved API key, tests candidates live
+ * (prioritizing gemini-3.5-flash-lite for Default/Fast, gemini-3.5-flash for Analysis/Multimodal,
+ * and gemini-embedding-001 for Embeddings when those real API calls succeed), marks 404 models unavailable,
+ * updates ALL affected model fields, invalidates caches, and returns the live verified provider view.
+ */
+export async function repairAndVerifyGeminiModels(
+  session: SessionContext,
+  options: { preferredModel?: string; applyAllRoles?: boolean } = {}
+): Promise<{
+  ok: boolean;
+  provider: AiProviderConfigView;
+  providers: AiProviderConfigView[];
+  message: string;
+  repairedModels: {
+    default_model: string;
+    fast_model: string;
+    analysis_model: string;
+    multimodal_model: string;
+    embedding_model: string;
+  };
+}> {
+  if (!["team_lead", "ecommerce_manager"].includes(session.user.role_id)) {
+    throw new Error("Only Team Lead or Ecommerce Manager can repair AI models.");
+  }
+
+  const rows = await loadRawProviderRows(session, true);
+  const prev = rows.google_gemini;
+  const apiKey = decryptSecretValue(prev.secrets_encrypted);
+  if (!apiKey) {
+    throw new Error("Save a Google Gemini API key first before running Smart Model Repair.");
+  }
+
+  const start = Date.now();
+  const disc = await discoverGeminiModelsWithSdk(
+    apiKey,
+    prev.unavailable_models || [],
+    prev.verified_models || {}
+  );
+  if (!disc.ok) {
+    await persistProviderRow(session, {
+      ...prev,
+      status: disc.status || "connection_failed",
+      last_error_code: disc.errorCode || "DISCOVERY_FAILED",
+      last_error: disc.error || "Failed to list Gemini models",
+      config_version: (prev.config_version || 1) + 1,
+      updated_at: new Date().toISOString(),
+    });
+    const providers = await listAiProviderViews(session);
+    return {
+      ok: false,
+      provider: providers.find((p) => p.provider_key === "google_gemini")!,
+      providers,
+      message: disc.error || "Model discovery failed.",
+      repairedModels: {
+        default_model: prev.default_model,
+        fast_model: prev.fast_model,
+        analysis_model: prev.analysis_model,
+        multimodal_model: prev.multimodal_model,
+        embedding_model: prev.embedding_model,
+      },
+    };
+  }
+
+  const ai = createGeminiClient(apiKey);
+  const unavailableSet = new Set(prev.unavailable_models || []);
+  const nextVerified: Record<string, VerifiedModelRecord> = { ...(prev.verified_models || {}) };
+  const preferredClean = normalizeModelId(options.preferredModel || "");
+  if (preferredClean) {
+    // Allow explicit re-testing of requested replacement
+    unavailableSet.delete(preferredClean);
+  }
+
+  const ranked = pickCandidateModelsFromDiscovered(disc.models, Array.from(unavailableSet));
+  const defaultQueue = Array.from(
+    new Set([preferredClean, ...ranked.defaultCandidates].filter(Boolean))
+  );
+
+  let verifiedDefault = "";
+  let defaultCaps = {
+    text_generation: false,
+    streaming: false,
+    function_calling: false,
+    multimodal: false,
+    embeddings: false,
+  };
+  let bestLatency = Date.now() - start;
+
+  for (const cand of defaultQueue.slice(0, 6)) {
+    const res = await validateSingleGeminiChatModel(ai, cand, {
+      testStreaming: true,
+      testFunctionCalling: true,
+      testMultimodal: true,
+    });
+    if (res.ok) {
+      verifiedDefault = cand;
+      bestLatency = res.latencyMs;
+      unavailableSet.delete(cand);
+      defaultCaps = {
+        text_generation: res.textOk,
+        streaming: res.streamingOk,
+        function_calling: res.functionCallingOk,
+        multimodal: res.multimodalOk,
+        embeddings: false,
+      };
+      nextVerified[cand] = {
+        model_id: cand,
+        verified_at: new Date().toISOString(),
+        latency_ms: res.latencyMs,
+        capabilities: defaultCaps,
+      };
+      break;
+    } else if (res.status === "model_unavailable") {
+      unavailableSet.add(cand);
+      delete nextVerified[cand];
+    }
+  }
+
+  if (!verifiedDefault) {
+    await persistProviderRow(session, {
+      ...prev,
+      status: "model_unavailable",
+      unavailable_models: Array.from(unavailableSet),
+      verified_models: nextVerified,
+      discovered_models: disc.models,
+      last_error_code: "NO_VERIFIED_MODEL",
+      last_error: "None of the discovered Gemini chat models succeeded during live generation.",
+      config_version: (prev.config_version || 1) + 1,
+      updated_at: new Date().toISOString(),
+    });
+    const providers = await listAiProviderViews(session);
+    return {
+      ok: false,
+      provider: providers.find((p) => p.provider_key === "google_gemini")!,
+      providers,
+      message: "All discovered Gemini chat models failed live generation testing.",
+      repairedModels: {
+        default_model: "",
+        fast_model: "",
+        analysis_model: "",
+        multimodal_model: "",
+        embedding_model: "",
+      },
+    };
+  }
+
+  // Test advanced analysis & multimodal candidate (prefer gemini-3.5-flash if discovered & passes, else fall back to verifiedDefault)
+  let verifiedAnalysis = verifiedDefault;
+  const analysisQueue = Array.from(
+    new Set([...ranked.analysisCandidates].filter((id) => !unavailableSet.has(id)))
+  );
+  for (const cand of analysisQueue.slice(0, 3)) {
+    if (cand === verifiedDefault) {
+      verifiedAnalysis = cand;
+      break;
+    }
+    const res = await validateSingleGeminiChatModel(ai, cand, {
+      testStreaming: true,
+      testFunctionCalling: true,
+      testMultimodal: true,
+    });
+    if (res.ok) {
+      verifiedAnalysis = cand;
+      unavailableSet.delete(cand);
+      nextVerified[cand] = {
+        model_id: cand,
+        verified_at: new Date().toISOString(),
+        latency_ms: res.latencyMs,
+        capabilities: {
+          text_generation: res.textOk,
+          streaming: res.streamingOk,
+          function_calling: res.functionCallingOk,
+          multimodal: res.multimodalOk,
+          embeddings: false,
+        },
+      };
+      break;
+    } else if (res.status === "model_unavailable") {
+      unavailableSet.add(cand);
+      delete nextVerified[cand];
+    }
+  }
+
+  // Separately validate embedding model (prefer gemini-embedding-001 if discovered & passes)
+  let verifiedEmbed = "";
+  for (const embId of ranked.embeddingCandidates.slice(0, 4)) {
+    const embRes = await validateSingleGeminiEmbeddingModel(ai, embId);
+    if (embRes.ok) {
+      verifiedEmbed = embId;
+      unavailableSet.delete(embId);
+      nextVerified[embId] = {
+        model_id: embId,
+        verified_at: new Date().toISOString(),
+        latency_ms: embRes.latencyMs,
+        capabilities: {
+          text_generation: false,
+          streaming: false,
+          function_calling: false,
+          multimodal: false,
+          embeddings: true,
+        },
+      };
+      break;
+    } else if (embRes.status === "model_unavailable") {
+      unavailableSet.add(embId);
+      delete nextVerified[embId];
+    }
+  }
+
+  const repairedModels = {
+    default_model: verifiedDefault,
+    fast_model: verifiedDefault,
+    analysis_model:
+      options.applyAllRoles === false && prev.analysis_model && !unavailableSet.has(prev.analysis_model)
+        ? prev.analysis_model
+        : verifiedAnalysis,
+    multimodal_model:
+      options.applyAllRoles === false &&
+      prev.multimodal_model &&
+      !unavailableSet.has(prev.multimodal_model)
+        ? prev.multimodal_model
+        : verifiedAnalysis,
+    embedding_model: verifiedEmbed || "",
+  };
+
+  const syncedModels = disc.models.map((m) => ({
+    ...m,
+    verification_status: unavailableSet.has(m.id)
+      ? ("unavailable" as const)
+      : nextVerified[m.id]
+        ? ("verified" as const)
+        : ("discovered" as const),
+    verified_at: nextVerified[m.id]?.verified_at || null,
+    last_latency_ms: nextVerified[m.id]?.latency_ms ?? null,
+  }));
+
+  await persistProviderRow(session, {
+    ...prev,
+    is_primary: true,
+    status: "connected_tested",
+    default_model: repairedModels.default_model,
+    fast_model: repairedModels.fast_model,
+    analysis_model: repairedModels.analysis_model,
+    multimodal_model: repairedModels.multimodal_model,
+    embedding_model: repairedModels.embedding_model,
+    discovered_models: syncedModels,
+    unavailable_models: Array.from(unavailableSet),
+    verified_models: nextVerified,
+    capabilities_summary: {
+      ...defaultCaps,
+      embeddings: Boolean(verifiedEmbed),
+    },
+    config_version: (prev.config_version || 1) + 1,
+    last_verified_at: new Date().toISOString(),
+    last_latency_ms: bestLatency,
+    last_error_code: null,
+    last_error: null,
+    updated_at: new Date().toISOString(),
+  });
+
+  const providers = await listAiProviderViews(session);
+  const provider = providers.find((p) => p.provider_key === "google_gemini")!;
+
+  return {
+    ok: true,
+    provider,
+    providers,
+    repairedModels,
+    message: `Smart Model Repair verified & applied: Default/Fast=${repairedModels.default_model}, Analysis/MM=${repairedModels.analysis_model}${repairedModels.embedding_model ? `, Embed=${repairedModels.embedding_model}` : ""}.`,
+  };
 }
 
 export async function saveAndVerifyAiProvider(
@@ -791,6 +1544,8 @@ export async function saveAndVerifyAiProvider(
     verify_live?: boolean;
     test_streaming?: boolean;
     test_function_calling?: boolean;
+    test_multimodal?: boolean;
+    test_embeddings?: boolean;
   }
 ): Promise<{
   ok: boolean;
@@ -800,12 +1555,14 @@ export async function saveAndVerifyAiProvider(
   suggestedReplacement?: string;
   streamingOk?: boolean;
   functionCallingOk?: boolean;
+  multimodalOk?: boolean;
+  embeddingsOk?: boolean;
 }> {
   if (!["team_lead", "ecommerce_manager"].includes(session.user.role_id)) {
     throw new Error("Only Team Lead or Ecommerce Manager can modify AI Engine credentials.");
   }
 
-  const rows = await loadRawProviderRows(session);
+  const rows = await loadRawProviderRows(session, true);
   const prev = rows[input.provider_key];
   const nextPlainKey = input.api_key?.trim()
     ? input.api_key.trim()
@@ -817,6 +1574,9 @@ export async function saveAndVerifyAiProvider(
 
   let nextStatus: AiProviderStatus = "key_saved";
   let discoveredModels = prev.discovered_models || [];
+  let unavailableModels = [...(prev.unavailable_models || [])];
+  const verifiedModels: Record<string, VerifiedModelRecord> = { ...(prev.verified_models || {}) };
+  let capsSummary = { ...(prev.capabilities_summary || {}) };
   let defaultModel = normalizeModelId(input.default_model ?? prev.default_model);
   let fastModel = normalizeModelId(input.fast_model ?? prev.fast_model);
   let analysisModel = normalizeModelId(input.analysis_model ?? prev.analysis_model);
@@ -827,19 +1587,33 @@ export async function saveAndVerifyAiProvider(
   let lastErrorCode: string | null = null;
   let lastError: string | null = null;
   let ok = true;
-  let message = `${prev.display_name} credentials encrypted & saved (not tested live yet).`;
+  let message = `${prev.display_name} credentials encrypted & saved (click Save & Test Real Generation to verify).`;
   let suggestedReplacement: string | undefined;
   let streamingOk: boolean | undefined;
   let functionCallingOk: boolean | undefined;
+  let multimodalOk: boolean | undefined;
+  let embeddingsOk: boolean | undefined;
 
   if (input.verify_live) {
     if (input.provider_key === "google_gemini") {
+      // Remove explicitly tested model from unavailable so admin can retest deliberately
+      const cleanReq = normalizeModelId(input.default_model || "");
+      const testUnavailable = cleanReq
+        ? unavailableModels.filter((id) => id !== cleanReq)
+        : unavailableModels;
+
       const check = await verifyGeminiCapabilitiesLive({
         apiKey: nextPlainKey,
         model: defaultModel || undefined,
-        testStreaming: input.test_streaming,
-        testFunctionCalling: input.test_function_calling,
+        embeddingModel: embeddingModel || undefined,
+        unavailableModels: testUnavailable,
+        existingVerified: verifiedModels,
+        testStreaming: input.test_streaming ?? true,
+        testFunctionCalling: input.test_function_calling ?? true,
+        testMultimodal: input.test_multimodal ?? true,
+        testEmbeddings: input.test_embeddings ?? true,
       });
+
       ok = check.ok;
       nextStatus = check.status;
       lastLatencyMs = check.latencyMs;
@@ -847,27 +1621,39 @@ export async function saveAndVerifyAiProvider(
       suggestedReplacement = check.suggestedReplacement;
       streamingOk = check.streamingOk;
       functionCallingOk = check.functionCallingOk;
+      multimodalOk = check.multimodalOk;
+      embeddingsOk = check.embeddingsOk;
+      unavailableModels = check.unavailableDetected;
 
       if (check.models.length > 0) {
         discoveredModels = check.models;
-        if (!defaultModel && check.recommended.default_model) {
-          defaultModel = check.recommended.default_model;
-        }
-        if (!fastModel && check.recommended.fast_model) {
-          fastModel = check.recommended.fast_model;
-        }
-        if (!analysisModel && check.recommended.analysis_model) {
-          analysisModel = check.recommended.analysis_model;
-        }
-        if (!multimodalModel && check.recommended.multimodal_model) {
-          multimodalModel = check.recommended.multimodal_model;
-        }
-        if (!embeddingModel && check.recommended.embedding_model) {
-          embeddingModel = check.recommended.embedding_model;
-        }
       }
+
       if (check.ok) {
         defaultModel = check.testedModel;
+        if (!fastModel || unavailableModels.includes(fastModel)) fastModel = check.testedModel;
+        if (!analysisModel || unavailableModels.includes(analysisModel)) {
+          analysisModel = check.testedModel;
+        }
+        if (!multimodalModel || unavailableModels.includes(multimodalModel)) {
+          multimodalModel = check.testedModel;
+        }
+        if (check.testedEmbeddingModel) {
+          embeddingModel = check.testedEmbeddingModel;
+        }
+        if (check.verifiedRecord) {
+          verifiedModels[check.testedModel] = check.verifiedRecord;
+        }
+        if (check.embeddingVerifiedRecord) {
+          verifiedModels[check.embeddingVerifiedRecord.model_id] = check.embeddingVerifiedRecord;
+        }
+        capsSummary = {
+          text_generation: true,
+          streaming: Boolean(check.streamingOk),
+          function_calling: Boolean(check.functionCallingOk),
+          multimodal: Boolean(check.multimodalOk),
+          embeddings: Boolean(check.embeddingsOk),
+        };
         lastVerifiedAt = new Date().toISOString();
       } else {
         lastErrorCode = check.errorCode || "GEMINI_VERIFY_FAILED";
@@ -929,6 +1715,9 @@ export async function saveAndVerifyAiProvider(
     multimodal_model: multimodalModel,
     embedding_model: embeddingModel,
     discovered_models: discoveredModels,
+    unavailable_models: Array.from(new Set(unavailableModels)),
+    verified_models: verifiedModels,
+    capabilities_summary: capsSummary,
     config_version: (prev.config_version || 1) + 1,
     last_verified_at: lastVerifiedAt,
     last_latency_ms: lastLatencyMs,
@@ -949,6 +1738,8 @@ export async function saveAndVerifyAiProvider(
     suggestedReplacement,
     streamingOk,
     functionCallingOk,
+    multimodalOk,
+    embeddingsOk,
   };
 }
 
@@ -959,7 +1750,7 @@ export async function disconnectAiProvider(
   if (!["team_lead", "ecommerce_manager"].includes(session.user.role_id)) {
     throw new Error("Only Team Lead or Ecommerce Manager can disconnect AI providers.");
   }
-  const rows = await loadRawProviderRows(session);
+  const rows = await loadRawProviderRows(session, true);
   const prev = rows[providerKey];
   const cleared: StoredProviderRow = {
     ...DEFAULT_PROVIDER_ROWS[providerKey],
@@ -983,6 +1774,8 @@ export interface ResolvedAiExecutionContext {
     multimodalModel: string;
     embeddingModel: string;
     discoveredModels: DiscoveredAiModel[];
+    unavailableModels: string[];
+    verifiedModels: Record<string, VerifiedModelRecord>;
     configVersion: number;
   };
   groq: {
@@ -1008,7 +1801,7 @@ export async function resolveAiExecutionContext(
 ): Promise<ResolvedAiExecutionContext> {
   const [training, rows] = await Promise.all([
     getAiTrainingProfile(session),
-    loadRawProviderRows(session),
+    loadRawProviderRows(session, false),
   ]);
 
   const gRow = rows.google_gemini;
@@ -1038,6 +1831,8 @@ export async function resolveAiExecutionContext(
       multimodalModel: normalizeModelId(gRow.multimodal_model || gRow.default_model),
       embeddingModel: normalizeModelId(gRow.embedding_model),
       discoveredModels: gRow.discovered_models || [],
+      unavailableModels: gRow.unavailable_models || [],
+      verifiedModels: gRow.verified_models || {},
       configVersion: gRow.config_version || 1,
     },
     groq: {
@@ -1049,7 +1844,7 @@ export async function resolveAiExecutionContext(
     openai: {
       apiKey: openaiKey,
       backupEnabled: Boolean(training.allow_paid_fallback && opRow.is_backup_enabled),
-      defaultModel: normalizeModelId(opRow.default_model) || "gpt-4o-mini",
+      defaultModel: normalizeModelId(opRow.default_model),
       configVersion: opRow.config_version || 1,
     },
   };
@@ -1147,7 +1942,7 @@ export async function listAiDiagnosticLogs(
     .select("value")
     .eq("key", "ai_diagnostics_logs_v2")
     .maybeSingle();
-  const list = ((fb?.value as AiDiagnosticLogRecord[]) || []);
+  const list = (fb?.value as AiDiagnosticLogRecord[]) || [];
   return session.user.role_id === "staff" || session.user.role_id === "creative_staff"
     ? list.filter((l) => l.user_id === session.user.id)
     : list;

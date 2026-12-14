@@ -16,6 +16,7 @@ import {
 import {
   classifyGeminiApiError,
   createGeminiClient,
+  markGeminiModelUnavailable,
   normalizeModelId,
   recordAiDiagnosticLog,
   resolveAiExecutionContext,
@@ -149,7 +150,8 @@ async function runGeminiNativeLifecycle(params: {
   prompt: string;
   imageAttachment?: { mimeType: string; base64Data: string } | null;
   enableTools: boolean;
-  allowExternalDataSharing: boolean;
+  allowExternalPiiSharing: boolean;
+  allowExternalAnalyticsSharing: boolean;
   webGroundingEnabled: boolean;
   session: SessionContext;
   callbacks?: StreamCallbacks;
@@ -270,7 +272,10 @@ async function runGeminiNativeLifecycle(params: {
             params.session,
             fnName,
             fnArgs,
-            { allowExternalDataSharing: params.allowExternalDataSharing }
+            {
+              allowExternalPiiSharing: params.allowExternalPiiSharing,
+              allowExternalAnalyticsSharing: params.allowExternalAnalyticsSharing,
+            }
           );
           params.traces.push(trace);
           params.callbacks?.onToolTrace?.(trace);
@@ -615,7 +620,13 @@ export async function runAdvancedAiChat(
     } else if (!resolvedGeminiModel) {
       errorCode = "MODEL_UNAVAILABLE";
       errorMessage =
-        "No Gemini chat model is selected or verified yet. Open AI Studio (/ai-studio) -> AI Engine to select an available Gemini model and verify live generation.";
+        "No Gemini chat model is selected or verified yet. Open AI Studio (/ai-studio) -> AI Engine and click Smart Model Repair or select a verified model.";
+    } else if (
+      !params.modelOverride &&
+      ctx.gemini.unavailableModels.includes(resolvedGeminiModel)
+    ) {
+      errorCode = "MODEL_UNAVAILABLE";
+      errorMessage = `Model "${resolvedGeminiModel}" was marked unavailable (HTTP 404) for this project. Open AI Studio (/ai-studio) and click "Smart Model Repair" or "Use Recommended Model" to apply a live verified replacement.`;
     } else {
       const gemRes = await runGeminiNativeLifecycle({
         apiKey: ctx.gemini.apiKey,
@@ -625,7 +636,8 @@ export async function runAdvancedAiChat(
         prompt: params.prompt,
         imageAttachment: params.imageAttachment,
         enableTools: needsTools,
-        allowExternalDataSharing: training.allow_external_data_sharing,
+        allowExternalPiiSharing: training.allow_external_pii_sharing,
+        allowExternalAnalyticsSharing: training.allow_external_analytics_sharing,
         webGroundingEnabled: training.web_grounding_enabled && !needsTools,
         session,
         callbacks: params.callbacks,
@@ -645,6 +657,9 @@ export async function runAdvancedAiChat(
         errorCode = gemRes.errorCode || "GEMINI_FAILED";
         errorMessage = gemRes.errorMessage || "Google Gemini failed to respond.";
         rateLimited = Boolean(gemRes.rateLimited);
+        if (errorCode === "MODEL_UNAVAILABLE") {
+          await markGeminiModelUnavailable(session, resolvedGeminiModel, errorMessage);
+        }
       }
     }
   }

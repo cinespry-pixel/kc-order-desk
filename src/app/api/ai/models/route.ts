@@ -28,7 +28,11 @@ export async function GET(request: Request) {
     let geminiError = gemView?.last_error || undefined;
 
     if (liveRefresh && ctx.gemini.apiKey) {
-      const disc = await discoverGeminiModelsWithSdk(ctx.gemini.apiKey);
+      const disc = await discoverGeminiModelsWithSdk(
+        ctx.gemini.apiKey,
+        ctx.gemini.unavailableModels,
+        ctx.gemini.verifiedModels
+      );
       if (disc.ok) {
         geminiModels = disc.models;
         geminiError = undefined;

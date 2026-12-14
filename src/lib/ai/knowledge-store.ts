@@ -6,7 +6,9 @@ import {
   cosineSimilarity,
 } from "@/lib/ai/doc-parser";
 import {
+  classifyGeminiApiError,
   createGeminiClient,
+  markGeminiModelUnavailable,
   resolveAiExecutionContext,
 } from "@/lib/ai/provider-manager";
 import { wrapUntrustedReference } from "@/lib/ai/security";
@@ -100,7 +102,11 @@ async function generateChunkEmbeddings(
 
   try {
     const ctx = await resolveAiExecutionContext(session);
-    if (ctx.gemini.apiKey && ctx.gemini.embeddingModel) {
+    if (
+      ctx.gemini.apiKey &&
+      ctx.gemini.embeddingModel &&
+      !ctx.gemini.unavailableModels.includes(ctx.gemini.embeddingModel)
+    ) {
       const ai = createGeminiClient(ctx.gemini.apiKey);
       const res = await ai.models.embedContent({
         model: ctx.gemini.embeddingModel,
@@ -121,7 +127,18 @@ async function generateChunkEmbeddings(
         };
       }
     }
-  } catch {
+  } catch (err) {
+    const cls = classifyGeminiApiError(err);
+    if (cls.status === "model_unavailable") {
+      const ctx = await resolveAiExecutionContext(session).catch(() => null);
+      if (ctx?.gemini.embeddingModel) {
+        await markGeminiModelUnavailable(
+          session,
+          ctx.gemini.embeddingModel,
+          cls.message
+        ).catch(() => {});
+      }
+    }
     // Clean fallback to deterministic 384-dim hybrid local embeddings
   }
 

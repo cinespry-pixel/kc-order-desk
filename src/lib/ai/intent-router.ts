@@ -162,9 +162,9 @@ export function routeUserIntent(prompt: string): RoutedIntentResult {
     };
   }
 
-  // Workspace questions / Company SOPs / About project
+  // Workspace questions / Company SOPs / About project & company
   if (
-    /\b(kc|workspace|project|company|policy|policies|refund|return|shipping|branch|sop|rule|where|feature|how do i|this page)\b/i.test(
+    /\b(kc|chinnadurai|keerthivasan|workspace|project|company|policy|policies|refund|return|shipping|branch|sop|rule|where|feature|how do i|this page|kanchipuram|brassware|handloom|textile)\b/i.test(
       q
     )
   ) {

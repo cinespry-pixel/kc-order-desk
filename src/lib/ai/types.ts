@@ -57,6 +57,8 @@ export type AiProviderStatus =
   | "permission_denied"
   | "connection_failed";
 
+export type ModelVerificationStatus = "discovered" | "verified" | "unavailable";
+
 export interface DiscoveredAiModel {
   id: string;
   display_name: string;
@@ -64,6 +66,10 @@ export interface DiscoveredAiModel {
   description?: string;
   input_token_limit?: number;
   output_token_limit?: number;
+  verification_status?: ModelVerificationStatus;
+  verified_at?: string | null;
+  last_error?: string | null;
+  last_latency_ms?: number | null;
   capabilities: {
     text_generation: boolean;
     function_calling: boolean;
@@ -74,6 +80,19 @@ export interface DiscoveredAiModel {
   };
   is_chat_eligible: boolean;
   recommended_role?: "default" | "fast" | "analysis" | "multimodal" | "embedding";
+}
+
+export interface VerifiedModelRecord {
+  model_id: string;
+  verified_at: string;
+  latency_ms: number;
+  capabilities: {
+    text_generation: boolean;
+    streaming: boolean;
+    function_calling: boolean;
+    multimodal: boolean;
+    embeddings: boolean;
+  };
 }
 
 export interface AiProviderConfigView {
@@ -90,6 +109,15 @@ export interface AiProviderConfigView {
   multimodal_model: string;
   embedding_model: string;
   discovered_models: DiscoveredAiModel[];
+  unavailable_models: string[];
+  verified_models: Record<string, VerifiedModelRecord>;
+  capabilities_summary: {
+    text_generation?: boolean;
+    streaming?: boolean;
+    function_calling?: boolean;
+    multimodal?: boolean;
+    embeddings?: boolean;
+  };
   config_version: number;
   last_verified_at: string | null;
   last_latency_ms: number | null;

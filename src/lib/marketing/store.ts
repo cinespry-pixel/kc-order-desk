@@ -793,7 +793,7 @@ export async function getStoredAiProviderSecrets(session: SessionContext): Promi
       groqKey: ctx.groq.apiKey || null,
       groqModel: ctx.groq.defaultModel || "",
       openaiKey: ctx.openai.apiKey || null,
-      openaiModel: ctx.openai.defaultModel || "gpt-4o-mini",
+      openaiModel: ctx.openai.defaultModel || "",
     };
   } catch {
     return {
@@ -802,7 +802,7 @@ export async function getStoredAiProviderSecrets(session: SessionContext): Promi
       groqKey: null,
       groqModel: "",
       openaiKey: null,
-      openaiModel: "gpt-4o-mini",
+      openaiModel: "",
     };
   }
 }
