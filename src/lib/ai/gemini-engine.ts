@@ -122,6 +122,23 @@ function buildSuggestedFollowUps(intent: AiIntentCategory, hasActions: boolean):
   }
 }
 
+function extractGeminiResponseText(res: {
+  text?: string;
+  candidates?: Array<{
+    finishReason?: string;
+    content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+  }>;
+}): string {
+  const direct = (res.text || "").trim();
+  if (direct) return direct;
+  const parts = res.candidates?.[0]?.content?.parts || [];
+  return parts
+    .filter((p) => !p.thought && typeof p.text === "string")
+    .map((p) => p.text || "")
+    .join("")
+    .trim();
+}
+
 async function withBoundedRetry<T>(
   fn: () => Promise<T>,
   shouldRetry: (err: unknown) => boolean,
@@ -215,7 +232,7 @@ async function runGeminiNativeLifecycle(params: {
               config: {
                 systemInstruction: params.systemInstruction,
                 temperature: 0.4,
-                maxOutputTokens: 1600,
+                maxOutputTokens: 2048,
                 abortSignal: params.callbacks?.signal,
                 ...(isLastRound ? {} : { tools: [{ functionDeclarations: declarations }] }),
               },
@@ -235,7 +252,7 @@ async function runGeminiNativeLifecycle(params: {
         const calls = response.functionCalls || [];
 
         if (calls.length === 0 || isLastRound) {
-          const finalText = (response.text || "").trim();
+          const finalText = extractGeminiResponseText(response);
           if (finalText && params.callbacks?.onDelta) {
             const slices = finalText.split(/(\s+)/);
             for (let i = 0; i < slices.length; i += 4) {
@@ -310,7 +327,7 @@ async function runGeminiNativeLifecycle(params: {
           config: {
             systemInstruction: params.systemInstruction,
             temperature: 0.55,
-            maxOutputTokens: 1600,
+            maxOutputTokens: 2048,
             abortSignal: params.callbacks?.signal,
             ...(params.webGroundingEnabled ? { tools: [{ googleSearch: {} }] } : {}),
           },
@@ -320,13 +337,16 @@ async function runGeminiNativeLifecycle(params: {
     );
 
     let fullText = "";
+    let lastFinishReason = "";
     for await (const chunk of stream) {
       if (params.callbacks?.signal?.aborted) break;
-      const chunkText = chunk.text || "";
+      const chunkText = extractGeminiResponseText(chunk);
       if (chunkText) {
         fullText += chunkText;
         params.callbacks?.onDelta?.(chunkText);
       }
+      const fr = chunk.candidates?.[0]?.finishReason;
+      if (fr) lastFinishReason = String(fr);
       if (chunk.usageMetadata) {
         totalIn = chunk.usageMetadata.promptTokenCount || totalIn;
         totalOut =
@@ -335,14 +355,43 @@ async function runGeminiNativeLifecycle(params: {
       }
     }
 
-    const cleanReply = fullText.trim();
+    let cleanReply = fullText.trim();
+
+    // If streaming yielded zero visible text (e.g. thinking-only SSE chunks or grounding quirk), recover once with standard generateContent on the SAME Gemini model
+    if (!cleanReply && !params.callbacks?.signal?.aborted) {
+      const directRes = await ai.models.generateContent({
+        model: params.model,
+        contents,
+        config: {
+          systemInstruction: params.systemInstruction,
+          temperature: 0.55,
+          maxOutputTokens: 2048,
+          abortSignal: params.callbacks?.signal,
+        },
+      });
+      if (directRes.usageMetadata) {
+        totalIn = directRes.usageMetadata.promptTokenCount || totalIn;
+        totalOut =
+          (directRes.usageMetadata.candidatesTokenCount || 0) +
+          (directRes.usageMetadata.thoughtsTokenCount || 0);
+      }
+      const directFr = directRes.candidates?.[0]?.finishReason;
+      if (directFr) lastFinishReason = String(directFr);
+      cleanReply = extractGeminiResponseText(directRes);
+      if (cleanReply && params.callbacks?.onDelta) {
+        params.callbacks.onDelta(cleanReply);
+      }
+    }
+
     return {
       ok: Boolean(cleanReply),
       reply: cleanReply,
       tokensIn: totalIn,
       tokensOut: totalOut,
       errorCode: cleanReply ? undefined : "EMPTY_STREAM",
-      errorMessage: cleanReply ? undefined : "Gemini stream ended without content.",
+      errorMessage: cleanReply
+        ? undefined
+        : `Gemini (${params.model}) returned an empty stream${lastFinishReason ? ` (${lastFinishReason})` : ""}.`,
     };
   } catch (err) {
     const cls = classifyGeminiApiError(err);
@@ -578,7 +627,18 @@ export async function runAdvancedAiChat(
     .join("\n");
 
   const historyForLlm = existingHistory
-    .filter((m) => m.role === "user" || m.role === "assistant")
+    .filter((m) => {
+      if (m.role !== "user" && m.role !== "assistant") return false;
+      if (
+        m.role === "assistant" &&
+        /^\*\*(MODEL_UNAVAILABLE|EMPTY_STREAM|EMPTY_RESPONSE|QUOTA_EXCEEDED|GEMINI_ERROR|DAILY_BUDGET_EXCEEDED|NOT_CONFIGURED|GEMINI_FAILED):/.test(
+          (m.content || "").trim()
+        )
+      ) {
+        return false;
+      }
+      return true;
+    })
     .map((m) => ({
       role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
       content: m.content,
@@ -659,6 +719,52 @@ export async function runAdvancedAiChat(
         rateLimited = Boolean(gemRes.rateLimited);
         if (errorCode === "MODEL_UNAVAILABLE") {
           await markGeminiModelUnavailable(session, resolvedGeminiModel, errorMessage);
+          if (!params.modelOverride) {
+            const refreshedCtx = await resolveAiExecutionContext(session);
+            const verifiedFallback = normalizeModelId(refreshedCtx.gemini.defaultModel);
+            const hasVerifiedReplacement =
+              Boolean(verifiedFallback) &&
+              verifiedFallback !== resolvedGeminiModel &&
+              !refreshedCtx.gemini.unavailableModels.includes(verifiedFallback) &&
+              Boolean(refreshedCtx.gemini.verifiedModels[verifiedFallback]);
+            if (hasVerifiedReplacement) {
+              params.callbacks?.onActivity?.(
+                `Switched dead slot cleanly to verified Gemini (${verifiedFallback})…`
+              );
+              const retryRes = await runGeminiNativeLifecycle({
+                apiKey: refreshedCtx.gemini.apiKey,
+                model: verifiedFallback,
+                systemInstruction,
+                history: historyForLlm,
+                prompt: params.prompt,
+                imageAttachment: params.imageAttachment,
+                enableTools: needsTools,
+                allowExternalPiiSharing: training.allow_external_pii_sharing,
+                allowExternalAnalyticsSharing: training.allow_external_analytics_sharing,
+                webGroundingEnabled: training.web_grounding_enabled && !needsTools,
+                session,
+                callbacks: params.callbacks,
+                traces,
+                sources,
+              });
+              if (retryRes.ok && retryRes.reply) {
+                ok = true;
+                reply = retryRes.reply;
+                usedProvider = "google_gemini";
+                usedModel = verifiedFallback;
+                usedEngineLabel = `Google Gemini (${verifiedFallback})`;
+                tokensIn = retryRes.tokensIn || tokensIn;
+                tokensOut = retryRes.tokensOut || estimateTokens(reply);
+                errorCode = null;
+                errorMessage = null;
+              } else {
+                usedModel = verifiedFallback;
+                errorCode = retryRes.errorCode || errorCode;
+                errorMessage = retryRes.errorMessage || errorMessage;
+                rateLimited = Boolean(retryRes.rateLimited);
+              }
+            }
+          }
         }
       }
     }

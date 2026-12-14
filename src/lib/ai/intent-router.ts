@@ -120,7 +120,7 @@ export function routeUserIntent(prompt: string): RoutedIntentResult {
 
   // Team / Attendance / Tasks / Content
   if (
-    /\b(team|staff|employee|sasi|nithiya|kumutha|deepak|kanish|siva|sori|sakthi|attendance|clock|shift|task|workload|content|video|reel|shoot|edit)\b/i.test(
+    /\b(team|teammates?|staffs?|employees?|members?|workers?|colleagues?|sasi|nithiya|nithya|kumutha|deepak|kanish|siva|sori|sakthi|attendance|clock|shift|shifts|tasks?|workload|content|video|reel|shoot|edit)\b/i.test(
       q
     )
   ) {

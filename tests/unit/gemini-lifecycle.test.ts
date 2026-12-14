@@ -20,8 +20,10 @@ vi.mock("@google/genai", () => ({
 }));
 
 import { runAdvancedAiChat } from "@/lib/ai/gemini-engine";
+import { routeUserIntent } from "@/lib/ai/intent-router";
 import { upsertKnowledgeDocument } from "@/lib/ai/knowledge-store";
 import {
+  markGeminiModelUnavailable,
   repairAndVerifyGeminiModels,
   resolveAiExecutionContext,
   saveAndVerifyAiProvider,
@@ -331,5 +333,48 @@ describe("KC Live AI 2.0 — Dynamic Discovery, Validation, Smart Repair & All 1
     expect(quotaFail.ok).toBe(false);
     expect(quotaFail.error_code).toBe("QUOTA_EXCEEDED");
     expect(quotaFail.fallback_used).toBe(false);
+  });
+
+  it("heals stale 404 slot when another verified model exists, matches plural 'staffs', & recovers EMPTY_STREAM cleanly", async () => {
+    // 1. Plural 'staffs' must route to team directory tool
+    const routed = routeUserIntent("tell our staffs names");
+    expect(routed.intent).toBe("employee_management");
+    expect(routed.needsWorkspaceTools).toBe(true);
+    expect(routed.suggestedTools).toContain("get_team_directory");
+
+    // 2. Verify live gemini-3.5-flash then force a stale dead fast_model ("gemini-2.5-flash")
+    await saveAndVerifyAiProvider(leadSession, {
+      provider_key: "google_gemini",
+      api_key: "AIzaSyLiveHealTestKey1234567890",
+      default_model: "gemini-3.5-flash",
+      fast_model: "gemini-3.5-flash",
+      verify_live: true,
+    });
+    // Simulate a partial/stale fast_model still pointing at gemini-2.5-flash and mark it 404 unavailable
+    await markGeminiModelUnavailable(leadSession, "gemini-2.5-flash", "HTTP 404 Not Found");
+    const healedCtx = await resolveAiExecutionContext(leadSession);
+    expect(healedCtx.gemini.fastModel).toBe("gemini-3.5-flash");
+    expect(healedCtx.gemini.unavailableModels).toContain("gemini-2.5-flash");
+
+    // 3. Simulate EMPTY_STREAM on streaming call -> automatic single generateContent recovery on SAME Gemini model
+    generateContentStreamMock.mockResolvedValueOnce(makeStream(["   "]));
+    generateContentMock.mockResolvedValueOnce({
+      text: "Here is your recovered Gemini response without EMPTY_STREAM failure.",
+      candidates: [
+        {
+          finishReason: "STOP",
+          content: {
+            role: "model",
+            parts: [{ text: "Here is your recovered Gemini response without EMPTY_STREAM failure." }],
+          },
+        },
+      ],
+    });
+    const streamRecover = await runAdvancedAiChat(leadSession, {
+      prompt: "Explain what RAM vs VRAM is.",
+    });
+    expect(streamRecover.ok).toBe(true);
+    expect(streamRecover.model).toBe("gemini-3.5-flash");
+    expect(streamRecover.reply).toContain("recovered Gemini response");
   });
 });

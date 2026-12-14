@@ -501,6 +501,23 @@ export async function discoverGroqModels(apiKey: string): Promise<{
   }
 }
 
+function extractGeminiTextFromResponse(res: {
+  text?: string;
+  candidates?: Array<{
+    finishReason?: string;
+    content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+  }>;
+}): string {
+  const direct = (res.text || "").trim();
+  if (direct) return direct;
+  const parts = res.candidates?.[0]?.content?.parts || [];
+  return parts
+    .filter((p) => !p.thought && typeof p.text === "string")
+    .map((p) => p.text || "")
+    .join("")
+    .trim();
+}
+
 export async function validateSingleGeminiChatModel(
   ai: GoogleGenAI,
   modelId: string,
@@ -522,13 +539,13 @@ export async function validateSingleGeminiChatModel(
 }> {
   const start = Date.now();
   try {
-    // 1. Real lightweight text generation probe
+    // 1. Real lightweight text generation probe (256 token ceiling accommodates Gemini thinking tokens cleanly)
     const genRes = await ai.models.generateContent({
       model: modelId,
       contents: "Reply with exactly OK.",
-      config: { maxOutputTokens: 20, temperature: 0 },
+      config: { maxOutputTokens: 256, temperature: 0 },
     });
-    const textOk = Boolean((genRes.text || "").trim());
+    const textOk = Boolean(extractGeminiTextFromResponse(genRes));
     if (!textOk) {
       return {
         ok: false,
@@ -550,11 +567,12 @@ export async function validateSingleGeminiChatModel(
         const stream = await ai.models.generateContentStream({
           model: modelId,
           contents: "Reply with OK.",
-          config: { maxOutputTokens: 16, temperature: 0 },
+          config: { maxOutputTokens: 256, temperature: 0 },
         });
         let chunked = "";
         for await (const chunk of stream) {
-          if (chunk.text) chunked += chunk.text;
+          const piece = extractGeminiTextFromResponse(chunk);
+          if (piece) chunked += piece;
         }
         streamingOk = chunked.trim().length > 0;
       } catch {
@@ -571,6 +589,7 @@ export async function validateSingleGeminiChatModel(
           contents: "Must call ping_workspace with check='ok'.",
           config: {
             temperature: 0,
+            maxOutputTokens: 256,
             tools: [
               {
                 functionDeclarations: [
@@ -590,7 +609,7 @@ export async function validateSingleGeminiChatModel(
         });
         functionCallingOk =
           Boolean(fnRes.functionCalls && fnRes.functionCalls.length > 0) ||
-          Boolean(fnRes.text?.trim());
+          Boolean(extractGeminiTextFromResponse(fnRes));
       } catch {
         functionCallingOk = false;
       }
@@ -611,9 +630,9 @@ export async function validateSingleGeminiChatModel(
               ],
             },
           ],
-          config: { maxOutputTokens: 16, temperature: 0 },
+          config: { maxOutputTokens: 256, temperature: 0 },
         });
-        multimodalOk = Boolean(mmRes.text?.trim());
+        multimodalOk = Boolean(extractGeminiTextFromResponse(mmRes));
       } catch {
         multimodalOk = false;
       }
@@ -987,52 +1006,74 @@ async function loadRawProviderRows(
   const admin = createSupabaseAdminClient();
   if (!admin) return base;
 
-  const { data: v2Rows, error: v2Err } = await admin.from("ai_provider_configs").select("*");
+  const [{ data: v2Rows, error: v2Err }, { data: fbV2 }] = await Promise.all([
+    admin.from("ai_provider_configs").select("*"),
+    admin
+      .from("application_settings")
+      .select("value")
+      .eq("key", "ai_provider_configs_v2")
+      .maybeSingle(),
+  ]);
+
+  const fbMap = (fbV2?.value || {}) as Record<string, StoredProviderRow>;
+  const tableMap: Record<string, StoredProviderRow> = {};
   if (!v2Err && v2Rows && v2Rows.length > 0) {
     for (const row of v2Rows) {
       const pk = row.provider_key as AiProviderKey;
-      if (!base[pk]) continue;
-      base[pk] = {
-        ...base[pk],
-        ...row,
-        discovered_models: Array.isArray(row.discovered_models) ? row.discovered_models : [],
-        unavailable_models: Array.isArray(row.unavailable_models) ? row.unavailable_models : [],
-        verified_models:
-          row.verified_models && typeof row.verified_models === "object" ? row.verified_models : {},
-        capabilities_summary:
-          row.capabilities_summary && typeof row.capabilities_summary === "object"
-            ? row.capabilities_summary
-            : {},
-      };
-    }
-    contextCache.set(cacheKey, {
-      generation: localConfigGeneration,
-      expiresAt: Date.now() + 15_000,
-      data: base,
-    });
-    return base;
-  }
-
-  const { data: fbV2 } = await admin
-    .from("application_settings")
-    .select("value")
-    .eq("key", "ai_provider_configs_v2")
-    .maybeSingle();
-  if (fbV2?.value) {
-    const map = fbV2.value as Record<string, StoredProviderRow>;
-    for (const pk of ["google_gemini", "groq_ai", "openai_ai"] as const) {
-      if (map[pk]) {
-        base[pk] = {
-          ...base[pk],
-          ...map[pk],
-          unavailable_models: Array.isArray(map[pk].unavailable_models)
-            ? map[pk].unavailable_models
-            : [],
-          verified_models: map[pk].verified_models || {},
-          capabilities_summary: map[pk].capabilities_summary || {},
-        };
+      if (base[pk]) {
+        tableMap[pk] = row as unknown as StoredProviderRow;
       }
     }
+  }
+
+  let hasAnyV2 = false;
+  for (const pk of ["google_gemini", "groq_ai", "openai_ai"] as const) {
+    const tRow = tableMap[pk];
+    const fRow = fbMap[pk];
+    if (!tRow && !fRow) continue;
+    hasAnyV2 = true;
+
+    const tVer = Number(tRow?.config_version || 0);
+    const fVer = Number(fRow?.config_version || 0);
+    const tTime = Date.parse(String(tRow?.updated_at || "")) || 0;
+    const fTime = Date.parse(String(fRow?.updated_at || "")) || 0;
+    const preferFallback = Boolean(fRow && (!tRow || fVer > tVer || (fVer === tVer && fTime > tTime)));
+
+    const primarySrc = preferFallback ? fRow! : tRow!;
+    const secondarySrc = preferFallback ? tRow : fRow;
+
+    const mergedUnavailable = Array.from(
+      new Set([
+        ...(Array.isArray(primarySrc.unavailable_models) ? primarySrc.unavailable_models : []),
+        ...(Array.isArray(secondarySrc?.unavailable_models) ? secondarySrc!.unavailable_models : []),
+      ])
+    );
+
+    const mergedVerified =
+      primarySrc.verified_models && Object.keys(primarySrc.verified_models).length > 0
+        ? primarySrc.verified_models
+        : secondarySrc?.verified_models || {};
+
+    const mergedCaps =
+      primarySrc.capabilities_summary && Object.keys(primarySrc.capabilities_summary).length > 0
+        ? primarySrc.capabilities_summary
+        : secondarySrc?.capabilities_summary || {};
+
+    base[pk] = {
+      ...base[pk],
+      ...primarySrc,
+      discovered_models: Array.isArray(primarySrc.discovered_models)
+        ? primarySrc.discovered_models
+        : Array.isArray(secondarySrc?.discovered_models)
+          ? secondarySrc!.discovered_models
+          : [],
+      unavailable_models: mergedUnavailable,
+      verified_models: mergedVerified,
+      capabilities_summary: mergedCaps,
+    };
+  }
+
+  if (hasAnyV2) {
     contextCache.set(cacheKey, {
       generation: localConfigGeneration,
       expiresAt: Date.now() + 15_000,
@@ -1131,34 +1172,50 @@ async function persistProviderRow(
   const admin = createSupabaseAdminClient();
   if (!admin) throw new Error("Supabase Admin client unavailable");
 
-  // Always write full V2 record to application_settings fallback too if table migration 0009/0010 is partially missing
-  const { error } = await admin.from("ai_provider_configs").upsert(
-    {
-      ...row,
-      updated_by: session.user.id,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "provider_key" }
-  );
+  const updatedAt = new Date().toISOString();
+  const fullPayload = {
+    ...row,
+    updated_by: session.user.id,
+    updated_at: updatedAt,
+  };
+
+  // 1. Always try full upsert on ai_provider_configs; if 0010 columns are absent, write 0009-safe core columns so models never go stale
+  const { error } = await admin
+    .from("ai_provider_configs")
+    .upsert(fullPayload, { onConflict: "provider_key" });
 
   if (error) {
-    const { data: fbRow } = await admin
-      .from("application_settings")
-      .select("value")
-      .eq("key", "ai_provider_configs_v2")
-      .maybeSingle();
-    const existingMap = { ...((fbRow?.value as Record<string, unknown>) || {}) };
-    existingMap[row.provider_key] = { ...row, updated_at: new Date().toISOString() };
-    const { error: fbErr } = await admin.from("application_settings").upsert(
-      {
-        key: "ai_provider_configs_v2",
-        value: existingMap,
-        updated_by: session.user.id,
-      },
-      { onConflict: "key" }
-    );
-    if (fbErr) throw new Error(fbErr.message);
+    const {
+      unavailable_models: _u,
+      verified_models: _v,
+      capabilities_summary: _c,
+      ...core0009Payload
+    } = fullPayload;
+    void _u;
+    void _v;
+    void _c;
+    await admin
+      .from("ai_provider_configs")
+      .upsert(core0009Payload, { onConflict: "provider_key" });
   }
+
+  // 2. Always mirror full V2 record (including unavailable_models & verified_models) to application_settings
+  const { data: fbRow } = await admin
+    .from("application_settings")
+    .select("value")
+    .eq("key", "ai_provider_configs_v2")
+    .maybeSingle();
+  const existingMap = { ...((fbRow?.value as Record<string, unknown>) || {}) };
+  existingMap[row.provider_key] = { ...row, updated_at: updatedAt };
+  const { error: fbErr } = await admin.from("application_settings").upsert(
+    {
+      key: "ai_provider_configs_v2",
+      value: existingMap,
+      updated_by: session.user.id,
+    },
+    { onConflict: "key" }
+  );
+  if (error && fbErr) throw new Error(fbErr.message);
 
   invalidateAiConfigCache();
 }
@@ -1229,15 +1286,48 @@ export async function markGeminiModelUnavailable(
   if (!decryptSecretValue(gRow.secrets_encrypted)) return;
 
   const unavailable = Array.from(new Set([...(gRow.unavailable_models || []), cleanId]));
+  const unavailableSet = new Set(unavailable);
   const nextVerified = { ...(gRow.verified_models || {}) };
   delete nextVerified[cleanId];
 
+  // Look for any remaining already-verified, non-unavailable chat replacement on this provider
+  const verifiedChatReplacement =
+    [
+      normalizeModelId(gRow.default_model),
+      normalizeModelId(gRow.analysis_model),
+      normalizeModelId(gRow.fast_model),
+      normalizeModelId(gRow.multimodal_model),
+      ...Object.keys(nextVerified).filter((id) => !nextVerified[id]?.capabilities?.embeddings),
+    ].find((id) => Boolean(id) && !unavailableSet.has(id) && Boolean(nextVerified[id])) || "";
+
+  const verifiedEmbedReplacement =
+    Object.keys(nextVerified).find(
+      (id) => !unavailableSet.has(id) && Boolean(nextVerified[id]?.capabilities?.embeddings)
+    ) || "";
+
+  const swapDeadChatSlot = (val: string): string => {
+    const clean = normalizeModelId(val);
+    if (!clean || unavailableSet.has(clean)) return verifiedChatReplacement;
+    return clean;
+  };
+
+  const nextDefault = swapDeadChatSlot(gRow.default_model);
+  const nextFast = swapDeadChatSlot(gRow.fast_model);
+  const nextAnalysis = swapDeadChatSlot(gRow.analysis_model);
+  const nextMultimodal = swapDeadChatSlot(gRow.multimodal_model);
+  const nextEmbedding =
+    normalizeModelId(gRow.embedding_model) === cleanId
+      ? verifiedEmbedReplacement
+      : normalizeModelId(gRow.embedding_model);
+
   const affectsConfiguredRole =
-    gRow.default_model === cleanId ||
-    gRow.fast_model === cleanId ||
-    gRow.analysis_model === cleanId ||
-    gRow.multimodal_model === cleanId ||
-    gRow.embedding_model === cleanId;
+    normalizeModelId(gRow.default_model) === cleanId ||
+    normalizeModelId(gRow.fast_model) === cleanId ||
+    normalizeModelId(gRow.analysis_model) === cleanId ||
+    normalizeModelId(gRow.multimodal_model) === cleanId ||
+    normalizeModelId(gRow.embedding_model) === cleanId;
+
+  const hasLiveVerifiedChat = Boolean(nextDefault && nextVerified[nextDefault]);
 
   const nextDiscovered = (gRow.discovered_models || []).map((m) =>
     m.id === cleanId
@@ -1247,12 +1337,22 @@ export async function markGeminiModelUnavailable(
 
   await persistProviderRow(session, {
     ...gRow,
+    default_model: nextDefault,
+    fast_model: nextFast,
+    analysis_model: nextAnalysis,
+    multimodal_model: nextMultimodal,
+    embedding_model: nextEmbedding,
     unavailable_models: unavailable,
     verified_models: nextVerified,
     discovered_models: nextDiscovered,
-    status: affectsConfiguredRole ? "model_unavailable" : gRow.status,
-    last_error_code: "MODEL_UNAVAILABLE",
-    last_error: redactSensitiveText(errorMessage),
+    status:
+      hasLiveVerifiedChat
+        ? "connected_tested"
+        : affectsConfiguredRole
+          ? "model_unavailable"
+          : gRow.status,
+    last_error_code: hasLiveVerifiedChat ? null : "MODEL_UNAVAILABLE",
+    last_error: hasLiveVerifiedChat ? null : redactSensitiveText(errorMessage),
     config_version: (gRow.config_version || 1) + 1,
     updated_at: new Date().toISOString(),
   });
@@ -1819,20 +1919,39 @@ export async function resolveAiExecutionContext(
         ? "openai_ai"
         : "google_gemini";
 
+  const unavailSet = new Set((gRow.unavailable_models || []).map(normalizeModelId));
+  const verifiedMap = gRow.verified_models || {};
+  const fallbackLiveChat =
+    [
+      normalizeModelId(gRow.default_model),
+      normalizeModelId(gRow.analysis_model),
+      normalizeModelId(gRow.fast_model),
+      normalizeModelId(gRow.multimodal_model),
+      ...Object.keys(verifiedMap).filter((id) => !verifiedMap[id]?.capabilities?.embeddings),
+    ].find((id) => Boolean(id) && !unavailSet.has(id)) || "";
+
+  const pickSafeChatSlot = (rawSlot: string): string => {
+    const clean = normalizeModelId(rawSlot);
+    if (clean && !unavailSet.has(clean)) return clean;
+    return fallbackLiveChat || clean;
+  };
+
+  const resolvedDefault = pickSafeChatSlot(gRow.default_model);
+
   return {
     primaryProvider,
     training,
     gemini: {
       apiKey: geminiKey,
       status: geminiKey ? gRow.status : "not_configured",
-      defaultModel: normalizeModelId(gRow.default_model),
-      fastModel: normalizeModelId(gRow.fast_model || gRow.default_model),
-      analysisModel: normalizeModelId(gRow.analysis_model || gRow.default_model),
-      multimodalModel: normalizeModelId(gRow.multimodal_model || gRow.default_model),
+      defaultModel: resolvedDefault,
+      fastModel: pickSafeChatSlot(gRow.fast_model || resolvedDefault),
+      analysisModel: pickSafeChatSlot(gRow.analysis_model || resolvedDefault),
+      multimodalModel: pickSafeChatSlot(gRow.multimodal_model || resolvedDefault),
       embeddingModel: normalizeModelId(gRow.embedding_model),
       discoveredModels: gRow.discovered_models || [],
       unavailableModels: gRow.unavailable_models || [],
-      verifiedModels: gRow.verified_models || {},
+      verifiedModels: verifiedMap,
       configVersion: gRow.config_version || 1,
     },
     groq: {
