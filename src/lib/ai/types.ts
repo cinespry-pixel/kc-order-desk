@@ -44,6 +44,86 @@ export type KnowledgeCollection =
   | "management_instructions"
   | "custom_knowledge";
 
+export type AiProviderKey = "google_gemini" | "groq_ai" | "openai_ai";
+
+export type AiProviderStatus =
+  | "not_configured"
+  | "key_saved"
+  | "verifying"
+  | "connected_tested"
+  | "invalid_api_key"
+  | "model_unavailable"
+  | "quota_exceeded"
+  | "permission_denied"
+  | "connection_failed";
+
+export interface DiscoveredAiModel {
+  id: string;
+  display_name: string;
+  provider: AiProviderKey;
+  description?: string;
+  input_token_limit?: number;
+  output_token_limit?: number;
+  capabilities: {
+    text_generation: boolean;
+    function_calling: boolean;
+    streaming: boolean;
+    multimodal: boolean;
+    structured_output: boolean;
+    embeddings: boolean;
+  };
+  is_chat_eligible: boolean;
+  recommended_role?: "default" | "fast" | "analysis" | "multimodal" | "embedding";
+}
+
+export interface AiProviderConfigView {
+  provider_key: AiProviderKey;
+  display_name: string;
+  is_primary: boolean;
+  is_backup_enabled: boolean;
+  status: AiProviderStatus;
+  masked_key: string | null;
+  has_key: boolean;
+  default_model: string;
+  fast_model: string;
+  analysis_model: string;
+  multimodal_model: string;
+  embedding_model: string;
+  discovered_models: DiscoveredAiModel[];
+  config_version: number;
+  last_verified_at: string | null;
+  last_latency_ms: number | null;
+  last_error_code: string | null;
+  last_error: string | null;
+  updated_at: string;
+}
+
+export interface AiDiagnosticLogRecord {
+  id: string;
+  correlation_id: string;
+  user_id: string | null;
+  provider: string;
+  model: string;
+  intent: string;
+  request_status: string;
+  tool_calls_count: number;
+  knowledge_hits_count: number;
+  latency_ms: number;
+  tokens_in: number;
+  tokens_out: number;
+  error_code: string | null;
+  sanitized_error: string | null;
+  fallback_used: boolean;
+  created_at: string;
+}
+
+export type KnowledgeIndexingStatus =
+  | "uploaded"
+  | "processing"
+  | "indexed"
+  | "failed"
+  | "disabled";
+
 export interface KnowledgeDocumentRecord {
   id: string;
   title: string;
@@ -51,8 +131,13 @@ export interface KnowledgeDocumentRecord {
   source_type: "manual" | "file" | "url" | "workspace" | "builtin";
   source_ref: string | null;
   content: string;
+  content_hash?: string | null;
   version: number;
   is_active: boolean;
+  indexing_status: KnowledgeIndexingStatus;
+  embedding_model?: string | null;
+  embedding_status?: "gemini_vector" | "local_hybrid" | "keyword_only";
+  indexing_error?: string | null;
   allowed_roles: UserRole[];
   owner_id: string | null;
   chunk_count: number;

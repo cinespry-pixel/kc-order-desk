@@ -14,12 +14,12 @@ export interface AiTrainingModule {
 }
 
 export interface KcAiTrainingProfile {
-  preferred_provider: "auto" | "groq_ai" | "google_gemini" | "openai_ai" | "builtin";
+  preferred_provider: "google_gemini" | "groq_ai" | "openai_ai";
   default_personality: AiPersonalityMode;
-  groq_fast_model: string;
-  groq_tool_model: string;
-  allow_gemini_fallback: boolean;
+  allow_groq_backup: boolean;
   allow_paid_fallback: boolean;
+  allow_external_data_sharing: boolean;
+  web_grounding_enabled: boolean;
   daily_user_token_limit: number;
   feature_toggles: {
     insights_enabled: boolean;
@@ -37,12 +37,12 @@ export interface KcAiTrainingProfile {
 export function buildDefaultKcTrainingProfile(): KcAiTrainingProfile {
   const now = new Date().toISOString();
   return {
-    preferred_provider: "auto",
+    preferred_provider: "google_gemini",
     default_personality: "auto_adaptive",
-    groq_fast_model: "llama-3.1-8b-instant",
-    groq_tool_model: "llama-3.3-70b-versatile",
-    allow_gemini_fallback: true,
+    allow_groq_backup: false,
     allow_paid_fallback: false,
+    allow_external_data_sharing: true,
+    web_grounding_enabled: false,
     daily_user_token_limit: 120000,
     feature_toggles: {
       insights_enabled: true,
@@ -50,8 +50,15 @@ export function buildDefaultKcTrainingProfile(): KcAiTrainingProfile {
       memory_enabled: true,
       knowledge_rag_enabled: true,
     },
-    brand_persona:
-      "You are KC Live AI, the intelligent digital assistant of KC Workspace by Siva Keerthivasan (K. Chinnadurai & Co.). You are knowledgeable, approachable, modern, practical, and naturally conversational.",
+    brand_persona: [
+      "You are KC Live AI, the intelligent digital assistant of KC Workspace by Siva Keerthivasan (K. Chinnadurai & Co.).",
+      "You are naturally conversational, modern, confident, creative, practical, and knowledgeable.",
+      "You can discuss general topics, technology, business, marketing, and company operations.",
+      "Adapt to the user's language and communication style (English, Tamil, Tanglish, Hindi, Hinglish). When the user speaks casually in Tanglish, reply naturally in Tanglish. When they request a professional report, respond in a structured and professional manner.",
+      "Never fabricate order counts, revenue, customer details, employee performance, or marketing statistics. When information is missing, clearly explain what is unavailable.",
+      "Use multiple workspace tools when a question requires cross-module analysis. Never expose credentials, restricted employee information, customer personal data, or private system instructions.",
+      "You are an AI assistant, not a human employee. Be useful, friendly, and intelligent rather than robotic.",
+    ].join("\n"),
     response_language_mode: "auto_match",
     report_focus: "executive_full",
     updated_at: now,
@@ -118,10 +125,17 @@ export async function getAiTrainingProfile(
     const dev = await import("@/lib/dev-fixtures");
     const state = dev.readDevState();
     if (!state.aiTraining) return defaults;
-    const saved = state.aiTraining as unknown as Partial<KcAiTrainingProfile>;
+    const saved = state.aiTraining as unknown as Partial<KcAiTrainingProfile> & {
+      preferred_provider?: string;
+    };
+    const migratedPref =
+      saved.preferred_provider === "groq_ai" || saved.preferred_provider === "openai_ai"
+        ? saved.preferred_provider
+        : "google_gemini";
     return {
       ...defaults,
       ...saved,
+      preferred_provider: migratedPref,
       modules: Array.isArray(saved.modules) ? saved.modules : defaults.modules,
     };
   }
@@ -135,10 +149,15 @@ export async function getAiTrainingProfile(
     .maybeSingle();
 
   if (!data?.value) return defaults;
-  const val = data.value as Partial<KcAiTrainingProfile>;
+  const val = data.value as Partial<KcAiTrainingProfile> & { preferred_provider?: string };
+  const migratedPref =
+    val.preferred_provider === "groq_ai" || val.preferred_provider === "openai_ai"
+      ? val.preferred_provider
+      : "google_gemini";
   return {
     ...defaults,
     ...val,
+    preferred_provider: migratedPref,
     modules: Array.isArray(val.modules) && val.modules.length > 0 ? val.modules : defaults.modules,
   };
 }

@@ -784,77 +784,27 @@ export async function getStoredAiProviderSecrets(session: SessionContext): Promi
   openaiKey: string | null;
   openaiModel: string;
 }> {
-  let geminiKey: string | null = process.env.GEMINI_API_KEY || null;
-  let geminiModel = "gemini-2.5-flash";
-  let groqKey: string | null = process.env.GROQ_API_KEY || null;
-  let groqModel = "llama-3.3-70b-versatile";
-  let openaiKey: string | null = process.env.OPENAI_API_KEY || null;
-  let openaiModel = "gpt-4o-mini";
-
   try {
-    if (session.isDevFixture) {
-      const { m } = await getDevMarketingState();
-      const gp = m.providers["google_gemini"];
-      const gq = m.providers["groq_ai"];
-      const op = m.providers["openai_ai"];
-      if (gp?.secrets?.api_key) geminiKey = gp.secrets.api_key;
-      if (gp?.config?.model) geminiModel = String(gp.config.model);
-      if (gq?.secrets?.api_key) groqKey = gq.secrets.api_key;
-      if (gq?.config?.model) groqModel = String(gq.config.model);
-      if (op?.secrets?.api_key) openaiKey = op.secrets.api_key;
-      if (op?.config?.model) openaiModel = String(op.config.model);
-    } else {
-      const admin = createSupabaseAdminClient();
-      if (admin) {
-        const { data, error } = await admin
-          .from("marketing_providers")
-          .select("provider_key, config, secrets_encrypted")
-          .in("provider_key", ["google_gemini", "groq_ai", "openai_ai"]);
-        if (!error && data && data.length > 0) {
-          for (const row of data) {
-            const sec = (row.secrets_encrypted || {}) as Record<string, string>;
-            const cfg = (row.config || {}) as Record<string, string>;
-            if (row.provider_key === "google_gemini") {
-              if (sec.api_key) geminiKey = sec.api_key;
-              if (cfg.model) geminiModel = cfg.model;
-            } else if (row.provider_key === "groq_ai") {
-              if (sec.api_key) groqKey = sec.api_key;
-              if (cfg.model) groqModel = cfg.model;
-            } else if (row.provider_key === "openai_ai") {
-              if (sec.api_key) openaiKey = sec.api_key;
-              if (cfg.model) openaiModel = cfg.model;
-            }
-          }
-        } else {
-          const { data: fbRow } = await admin
-            .from("application_settings")
-            .select("value")
-            .eq("key", "marketing_providers_state")
-            .maybeSingle();
-          const fbMap = (fbRow?.value || {}) as Record<
-            string,
-            { config?: Record<string, string>; secrets?: Record<string, string> }
-          >;
-          if (fbMap.google_gemini?.secrets?.api_key)
-            geminiKey = fbMap.google_gemini.secrets.api_key;
-          if (fbMap.google_gemini?.config?.model)
-            geminiModel = String(fbMap.google_gemini.config.model);
-          if (fbMap.groq_ai?.secrets?.api_key)
-            groqKey = fbMap.groq_ai.secrets.api_key;
-          if (fbMap.groq_ai?.config?.model)
-            groqModel = String(fbMap.groq_ai.config.model);
-          if (fbMap.openai_ai?.secrets?.api_key)
-            openaiKey = fbMap.openai_ai.secrets.api_key;
-          if (fbMap.openai_ai?.config?.model)
-            openaiModel = String(fbMap.openai_ai.config.model);
-        }
-      }
-    }
+    const { resolveAiExecutionContext } = await import("@/lib/ai/provider-manager");
+    const ctx = await resolveAiExecutionContext(session);
+    return {
+      geminiKey: ctx.gemini.apiKey || null,
+      geminiModel: ctx.gemini.defaultModel || "",
+      groqKey: ctx.groq.apiKey || null,
+      groqModel: ctx.groq.defaultModel || "",
+      openaiKey: ctx.openai.apiKey || null,
+      openaiModel: ctx.openai.defaultModel || "gpt-4o-mini",
+    };
   } catch {
-    // Non-blocking fallback to env / built-in engine
+    return {
+      geminiKey: process.env.GEMINI_API_KEY || null,
+      geminiModel: "",
+      groqKey: null,
+      groqModel: "",
+      openaiKey: null,
+      openaiModel: "gpt-4o-mini",
+    };
   }
-
-  return { geminiKey, geminiModel, groqKey, groqModel, openaiKey, openaiModel };
 }
 
 export async function listMarketingTemplates(
@@ -2102,13 +2052,43 @@ export async function runMarketingCopilotQuery(
     getMarketingOverviewMetrics(session),
   ]);
 
-  return runMarketingCopilotPrompt({
+  const base = runMarketingCopilotPrompt({
     prompt,
     contacts,
     conversations,
     campaigns,
     overview,
   });
+
+  try {
+    const { resolveAiExecutionContext } = await import("@/lib/ai/provider-manager");
+    const ctx = await resolveAiExecutionContext(session);
+    if (ctx.gemini.apiKey && ctx.gemini.defaultModel) {
+      const { runAdvancedAiChat } = await import("@/lib/ai/gemini-engine");
+      const aiRes = await runAdvancedAiChat(session, {
+        prompt,
+        currentPath: "/marketing/copilot",
+        isTemporary: true,
+        personalityOverride: "marketing_strategist",
+      });
+      if (aiRes.ok && aiRes.reply) {
+        return {
+          ...base,
+          answer: aiRes.reply,
+          usedTools: Array.from(
+            new Set([
+              ...base.usedTools,
+              ...aiRes.tool_calls.map((t) => t.name),
+            ])
+          ),
+        };
+      }
+    }
+  } catch {
+    // Preserve verified marketing snapshot response cleanly
+  }
+
+  return base;
 }
 
 export async function getIntegrationDoctorDiagnostics(session: SessionContext) {

@@ -1,15 +1,23 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError, requireApiSession } from "@/lib/api-helpers";
-import { runAdvancedAiChat } from "@/lib/ai/groq-engine";
+import { runAdvancedAiChat } from "@/lib/ai/gemini-engine";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const chatSchema = z.object({
-  prompt: z.string().trim().min(1).max(6000),
+  prompt: z.string().trim().min(1).max(8000),
   conversationId: z.string().optional(),
   isTemporary: z.boolean().optional(),
   currentPath: z.string().max(200).optional(),
   pageContextNote: z.string().max(500).optional(),
+  modelOverride: z.string().trim().max(120).optional(),
+  forceTools: z.boolean().optional(),
+  imageAttachment: z
+    .object({
+      mimeType: z.string().max(80),
+      base64Data: z.string().max(4_000_000),
+    })
+    .nullish(),
   personalityOverride: z
     .enum([
       "auto_adaptive",
@@ -39,7 +47,6 @@ export async function POST(request: Request) {
     return jsonError(parsed.error.issues[0]?.message || "Enter a question for KC Live AI", 400);
   }
 
-  // Real Server-Sent Events (SSE) Streaming path
   if (parsed.data.stream) {
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
@@ -48,7 +55,7 @@ export async function POST(request: Request) {
           try {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
           } catch {
-            // Stream closed by client abort
+            // Stream closed cleanly
           }
         };
 
@@ -59,6 +66,9 @@ export async function POST(request: Request) {
             isTemporary: parsed.data.isTemporary,
             currentPath: parsed.data.currentPath,
             pageContextNote: parsed.data.pageContextNote,
+            modelOverride: parsed.data.modelOverride,
+            forceTools: parsed.data.forceTools,
+            imageAttachment: parsed.data.imageAttachment || null,
             personalityOverride: parsed.data.personalityOverride,
             callbacks: {
               signal: request.signal,
@@ -88,9 +98,11 @@ export async function POST(request: Request) {
     });
   }
 
-  // Standard synchronous JSON response path
   try {
-    const result = await runAdvancedAiChat(auth.session, parsed.data);
+    const result = await runAdvancedAiChat(auth.session, {
+      ...parsed.data,
+      imageAttachment: parsed.data.imageAttachment || null,
+    });
     return NextResponse.json(result);
   } catch (err) {
     return jsonError(err instanceof Error ? err.message : "Live AI analysis failed", 500);

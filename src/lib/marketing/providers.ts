@@ -564,17 +564,39 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
     docs_note: "Validated cleanly live against https://api.elevenlabs.io/v1/user.",
   },
   {
-    provider_key: "groq_ai",
+    provider_key: "google_gemini",
     category: "ai",
-    display_name: "Groq Cloud AI (Primary Free Engine)",
+    display_name: "Google Gemini Developer API (Primary Free Engine)",
     description:
-      "Primary ultra-fast tool-calling & streaming LLM engine for KC Live AI (console.groq.com Free Tier).",
+      "Official primary @google/genai LLM, native function calling, token streaming, and RAG embedding engine (aistudio.google.com).",
     required_fields: [
       {
         key: "model",
-        label: "Groq Tool-Calling Model",
-        defaultValue: "llama-3.3-70b-versatile",
-        placeholder: "llama-3.3-70b-versatile",
+        label: "Gemini Default Model",
+        defaultValue: "",
+        placeholder: "Auto-discovered Flash model",
+      },
+      {
+        key: "api_key",
+        label: "Google AI Studio API Key",
+        secret: true,
+        placeholder: "AIza...",
+      },
+    ],
+    docs_note: "Primary KC Live AI 2.0 provider using official @google/genai SDK and live models.list discovery.",
+  },
+  {
+    provider_key: "groq_ai",
+    category: "ai",
+    display_name: "Groq Cloud AI (Optional Free Backup)",
+    description:
+      "Optional backup inference provider. Stays disabled unless explicitly enabled by an Administrator.",
+    required_fields: [
+      {
+        key: "model",
+        label: "Groq Model ID",
+        defaultValue: "",
+        placeholder: "Fetch available models after saving key",
       },
       {
         key: "api_key",
@@ -583,29 +605,7 @@ export const MARKETING_PROVIDER_CATALOG: Omit<
         placeholder: "gsk_...",
       },
     ],
-    docs_note: "Primary KC Live AI provider. Validated live against api.groq.com/openai/v1/models.",
-  },
-  {
-    provider_key: "google_gemini",
-    category: "ai",
-    display_name: "Google Gemini AI (Optional Free Fallback)",
-    description:
-      "Optional free-tier fallback LLM (aistudio.google.com) if Groq is unavailable or rate-limited.",
-    required_fields: [
-      {
-        key: "model",
-        label: "Gemini Model",
-        defaultValue: "gemini-2.5-flash",
-        placeholder: "gemini-2.5-flash",
-      },
-      {
-        key: "api_key",
-        label: "Google AI Studio / Gemini API Key (Free Tier)",
-        secret: true,
-        placeholder: "AIza...",
-      },
-    ],
-    docs_note: "Get a free key at aistudio.google.com. Used only when configured as fallback.",
+    docs_note: "Optional backup provider only. Never invoked automatically without explicit backup opt-in.",
   },
   {
     provider_key: "openai_ai",
@@ -1018,25 +1018,15 @@ export async function testMarketingProviderConnection(
     if (providerKey === "google_gemini") {
       const apiKey = secrets.api_key || "";
       if (!apiKey) return { ok: false, status: "error", message: "Gemini API key required." };
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
-        { signal: AbortSignal.timeout(6000) }
-      );
-      if (!res.ok) return { ok: false, status: "error", message: `Gemini returned HTTP ${res.status}` };
-      const data = (await res.json().catch(() => ({}))) as {
-        models?: Array<{ name: string; supportedGenerationMethods?: string[] }>;
-      };
-      const usable = (data.models || [])
-        .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
-        .map((m) => m.name.replace(/^models\//, ""));
-      const requested = String(config.model || "gemini-2.5-flash").replace(/^models\//, "");
-      const activeModel = usable.includes(requested)
-        ? requested
-        : usable.find((m) => /2\.5-flash|2\.0-flash|1\.5-flash/.test(m)) || requested;
+      const { verifyGeminiCapabilitiesLive } = await import("@/lib/ai/provider-manager");
+      const check = await verifyGeminiCapabilitiesLive({
+        apiKey,
+        model: config.model ? String(config.model) : undefined,
+      });
       return {
-        ok: true,
-        status: "connected",
-        message: `Google Gemini verified live (${activeModel}, ${usable.length} models ready).`,
+        ok: check.ok,
+        status: check.ok ? "connected" : "error",
+        message: check.message,
       };
     }
 

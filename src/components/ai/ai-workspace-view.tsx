@@ -83,6 +83,7 @@ export function AiWorkspaceView({
   initialMemories,
   initialPrefs,
   initialFromPath,
+  activeEngineLabel,
   userRole,
   userName,
 }: {
@@ -91,6 +92,7 @@ export function AiWorkspaceView({
   initialMemories: AiUserMemoryRecord[];
   initialPrefs: AiUserPreferences;
   initialFromPath?: string;
+  activeEngineLabel?: string;
   userRole: UserRole;
   userName: string;
 }) {
@@ -117,6 +119,11 @@ export function AiWorkspaceView({
 
   const [input, setInput] = useState("");
   const [attachedNote, setAttachedNote] = useState("");
+  const [attachedImage, setAttachedImage] = useState<{
+    name: string;
+    mimeType: string;
+    base64Data: string;
+  } | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [activityLabel, setActivityLabel] = useState<string | null>(null);
   const [streamingText, setStreamingText] = useState("");
@@ -127,10 +134,16 @@ export function AiWorkspaceView({
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const skipNextConvLoadRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!activeConvId || isTemporary) {
       setMessages([]);
+      setLoadingConv(false);
+      return;
+    }
+    if (skipNextConvLoadRef.current === activeConvId) {
+      skipNextConvLoadRef.current = null;
       setLoadingConv(false);
       return;
     }
@@ -228,12 +241,16 @@ export function AiWorkspaceView({
     };
 
     setMessages((prev) => [...prev, optimisticUser]);
+    const imageToSend = attachedImage
+      ? { mimeType: attachedImage.mimeType, base64Data: attachedImage.base64Data }
+      : null;
     setInput("");
     setAttachedNote("");
+    setAttachedImage(null);
     setStreaming(true);
     setStreamingText("");
     setStreamingTraces([]);
-    setActivityLabel("Routing query…");
+    setActivityLabel("Connecting to Google Gemini…");
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -247,6 +264,7 @@ export function AiWorkspaceView({
           conversationId: isTemporary ? undefined : activeConvId || undefined,
           isTemporary,
           currentPath: initialFromPath || "/ai",
+          imageAttachment: imageToSend,
           personalityOverride: prefs.preferred_personality,
           stream: true,
         }),
@@ -305,7 +323,8 @@ export function AiWorkspaceView({
               setActivityLabel(null);
             } else if (payload.type === "done" && payload.result) {
               const r = payload.result;
-              if (!isTemporary && !activeConvId) {
+              if (!isTemporary && !activeConvId && r.conversation_id) {
+                skipNextConvLoadRef.current = r.conversation_id;
                 setActiveConvId(r.conversation_id);
               }
               const assistantMsg: AiStoredMessage = {
@@ -396,6 +415,19 @@ export function AiWorkspaceView({
 
   async function handleFileAttach(file: File | undefined) {
     if (!file) return;
+    if (file.type.startsWith("image/")) {
+      if (file.size > 2_500_000) {
+        pushToast("Attach image under 2.5 MB", { variant: "error" });
+        return;
+      }
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+      const base64Data = btoa(bin);
+      setAttachedImage({ name: file.name, mimeType: file.type, base64Data });
+      pushToast(`Attached image "${file.name}" for Gemini multimodal`, { variant: "success" });
+      return;
+    }
     if (file.size > 400_000) {
       pushToast("Attach text/CSV/JSON snippet under 400 KB", { variant: "error" });
       return;
@@ -595,7 +627,7 @@ export function AiWorkspaceView({
             <Link href="/ai-studio" className="block">
               <Button variant="subtle" size="sm" className="w-full justify-start">
                 <Settings className="h-3.5 w-3.5 text-muted" />
-                Groq Keys, RAG &amp; Usage
+                AI Engine, RAG &amp; Studio
               </Button>
             </Link>
           </div>
@@ -618,6 +650,11 @@ export function AiWorkspaceView({
               <span className="text-[13.5px] font-semibold text-ink">
                 KC Live AI Workspace
               </span>
+              {activeEngineLabel && (
+                <span className="hidden md:inline-block rounded-[6px] border border-rule bg-panel/60 px-2 py-0.5 text-[11px] font-medium text-muted">
+                  {activeEngineLabel}
+                </span>
+              )}
               {isTemporary && (
                 <span className="rounded-[6px] border border-amber/30 bg-amber-soft px-2 py-0.5 text-[11px] font-semibold text-amber">
                   Temporary Chat
@@ -1018,23 +1055,33 @@ export function AiWorkspaceView({
             }}
             className="border-t border-rule bg-surface p-3.5"
           >
-            {attachedNote && (
+            {(attachedNote || attachedImage) && (
               <div className="mb-2 flex items-center justify-between rounded-[8px] border border-rule bg-panel px-3 py-1.5 text-[11.5px] text-ink">
-                <span className="truncate">Attached context ({attachedNote.length} chars)</span>
-                <button type="button" onClick={() => setAttachedNote("")}>
+                <span className="truncate">
+                  {attachedImage
+                    ? `Attached image: ${attachedImage.name}`
+                    : `Attached context (${attachedNote.length} chars)`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachedNote("");
+                    setAttachedImage(null);
+                  }}
+                >
                   <X className="h-3.5 w-3.5 text-muted hover:text-crimson" />
                 </button>
               </div>
             )}
             <div className="mx-auto flex max-w-3xl items-end gap-2">
               <label
-                title="Attach TXT/CSV/JSON/MD file"
+                title="Attach image or TXT/CSV/JSON/MD file"
                 className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-rule bg-panel/60 text-muted hover:text-ink"
               >
                 <FilePlus2 className="h-4 w-4" />
                 <input
                   type="file"
-                  accept=".txt,.md,.csv,.json"
+                  accept="image/*,.txt,.md,.csv,.json"
                   className="hidden"
                   onChange={(e) => handleFileAttach(e.target.files?.[0])}
                 />

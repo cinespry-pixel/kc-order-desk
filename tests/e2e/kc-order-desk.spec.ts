@@ -395,50 +395,53 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Dry Run Flow" }).click();
     await expect(page.getByText("Dry Run").first()).toBeVisible();
 
-    // AI & Intelligence Studio (/ai-studio): verify changing/replacing & disconnecting API key, RAG Knowledge Upload, Personality & Training, and Usage
+    // AI & Intelligence Studio (/ai-studio): verify 8 tabs, encrypted API key save/replace/disconnect, RAG Knowledge Studio, Workspace Intelligence tool tester, Personality, and Diagnostics
     await page.goto("/ai-studio");
-    await expect(page.getByText("AI API Keys & Training Studio")).toBeVisible();
-    await page.getByRole("button", { name: /Google Gemini 2\.5 Flash/i }).click();
+    await expect(page.getByText("AI API Keys & Knowledge Studio")).toBeVisible();
     await page.locator('input[name="ai-api-key-google_gemini"]').fill("AIzaDummyTestKeyReplace123456");
     await page.getByRole("button", { name: "Save Only" }).click();
-    await expect(page.getByText(/An API key is currently saved for/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Disconnect Provider" })).toBeVisible();
     await page.locator('input[name="ai-api-key-google_gemini"]').fill("AIzaDummyTestKeySecond789012");
     await page.getByRole("button", { name: "Save Only" }).click();
-    await expect(page.getByRole("button", { name: "Disconnect Key" })).toBeVisible();
-    await page.getByRole("button", { name: "Disconnect Key" }).click();
-    await expect(page.getByText(/An API key is currently saved for/i)).not.toBeVisible();
+    await page.getByRole("button", { name: "Disconnect Provider" }).click();
+    await expect(page.getByRole("button", { name: "Disconnect Provider" })).not.toBeVisible();
 
-    await page.getByRole("button", { name: /2\. Knowledge Base RAG/i }).click();
+    await page.getByRole("button", { name: /3\. Knowledge Studio/i }).click();
     await page.getByPlaceholder(/Kanchipuram Bridal Silk/i).fill("Store Return Policy");
     await page
       .getByPlaceholder(/Paste company SOP/i)
       .fill("Silk sarees can be exchanged within 7 days with intact silk mark tag.");
     await page.getByRole("button", { name: "Index Knowledge Document" }).click();
     await expect(page.getByText("Store Return Policy").first()).toBeVisible();
+    await page.getByPlaceholder(/Knowledge Playground/i).fill("silk saree exchange 7 days");
+    await page.getByRole("button", { name: "Test Retrieval" }).click();
+    await expect(page.getByText(/Retrieved \d+ Chunks/i)).toBeVisible();
 
-    await page.getByRole("button", { name: /3\. Personality & Pre-Trained/i }).click();
-    await expect(page.getByText("KC Brand, Products & Team Hierarchy")).toBeVisible();
-    await page
-      .getByPlaceholder(/Rule Title/i)
-      .fill("Kanchipuram Silk Weaving Time");
-    await page
-      .getByPlaceholder(/Enter exact business rule/i)
-      .fill("Custom bridal silk weaving takes 14 days.");
+    await page.getByRole("button", { name: /4\. Workspace Intelligence/i }).click();
+    await page.getByRole("button", { name: "Test Tool" }).first().click();
+    await expect(page.getByText(/Tool Output:/i)).toBeVisible();
+
+    await page.getByRole("button", { name: /5\. Personality & Instructions/i }).click();
+    await page.getByPlaceholder(/Rule Title/i).fill("Kanchipuram Silk Weaving Time");
+    await page.getByPlaceholder(/Enter exact business rule/i).fill("Custom bridal silk weaving takes 14 days.");
     await page.getByRole("button", { name: "Train AI Rule" }).click();
     await expect(page.getByText("Kanchipuram Silk Weaving Time")).toBeVisible();
-    await page.getByRole("button", { name: "Test AI Now" }).click();
-    await expect(page.getByText(/KC Workspace Live Pulse/i).last()).toBeVisible();
 
-    // Full-Screen KC Live AI Workspace (/ai): verify Tanglish, general question, Insights & AI action confirmation
+    await page.getByRole("button", { name: /8\. Diagnostics & Logs/i }).click();
+    await page.getByRole("button", { name: /Inspect Raw Snapshot \(Non-AI\)/i }).click();
+    await expect(page.getByText(/Raw Workspace Data \(Non-AI Verified Telemetry Snapshot\)/i)).toBeVisible();
+
+    // Full-Screen KC Live AI Workspace (/ai): verify genuine unconfigured Gemini error (no fake canned greeting) & Action Confirmation
     await page.goto("/ai");
     await expect(page.getByText("KC Live AI Workspace").first()).toBeVisible();
-    await page.getByRole("button", { name: /Tanglish Casual Check/i }).click();
-    await expect(page.getByText(/live KC Workspace orders check panniten/i)).toBeVisible();
     await page
       .getByPlaceholder(/Message KC Live AI/i)
       .fill("Create a task to inspect Pongal saree packaging");
     await page.getByRole("button", { name: "Send prompt" }).click();
     await expect(page.getByText(/Action Preview: Create Team Task/i)).toBeVisible();
+    await expect(
+      page.getByText(/NOT_CONFIGURED|Google Gemini API key is not configured/i).first()
+    ).toBeVisible();
     await page.getByRole("button", { name: /Confirm & Execute/i }).click();
     await expect(page.getByText(/Executed & audited/i)).toBeVisible();
 
@@ -449,12 +452,14 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
       .click();
     await expect(page.getByRole("button", { name: /Save Draft \(Requires Approval\)/i })).toBeVisible();
 
-    // Global Live AI Floating/Expandable Drawer (available across full workspace & reports)
+    // Global Live AI Floating/Expandable Drawer (reports genuine Gemini status without impersonating LLM)
     await page.getByRole("button", { name: "Open KC Live AI Analyst" }).click();
     await expect(page.getByText("KC Live AI Analyst")).toBeVisible();
     await page.getByPlaceholder(/Ask anything about orders, reports/i).fill("hi");
     await page.getByRole("button", { name: "Send question to KC Live AI" }).click();
-    await expect(page.getByText(/Hi Deepak! How can I help you today/i)).toBeVisible();
+    await expect(
+      page.getByText(/NOT_CONFIGURED|Google Gemini API key is not configured/i).first()
+    ).toBeVisible();
     await page.getByRole("button", { name: "Close KC Live AI" }).click();
 
     // Settings: Integration Doctor + Marketplace + Governance Controls + Manual Option for any integration

@@ -4,10 +4,20 @@ import {
   KNOWLEDGE_COLLECTIONS,
   listKnowledgeDocuments,
 } from "@/lib/ai/knowledge-store";
-import { listAiActionAudits, listAiUsageLogs } from "@/lib/ai/memory-store";
+import {
+  listAiActionAudits,
+  listAiUsageLogs,
+  listUserConversations,
+  listUserMemories,
+} from "@/lib/ai/memory-store";
+import {
+  listAiDiagnosticLogs,
+  listAiProviderViews,
+} from "@/lib/ai/provider-manager";
+import { listRegisteredModulesForRole } from "@/lib/ai/registry";
+import { listWorkspaceToolsMetadata } from "@/lib/ai/tools";
 import { getAiTrainingProfile } from "@/lib/ai/training";
 import { getCurrentSession } from "@/lib/data-repository";
-import { listMarketingProviders } from "@/lib/marketing/store";
 
 export const dynamic = "force-dynamic";
 
@@ -15,24 +25,42 @@ export default async function AiStudioPage() {
   const session = await getCurrentSession();
   if (!session) redirect("/login");
 
-  const [profile, providers, documents, usageLogs, actionAudits] = await Promise.all([
+  const [
+    profile,
+    providers,
+    documents,
+    usageLogs,
+    diagnosticLogs,
+    actionAudits,
+    memories,
+    conversations,
+  ] = await Promise.all([
     getAiTrainingProfile(session),
-    listMarketingProviders(session),
+    listAiProviderViews(session),
     listKnowledgeDocuments(session),
     listAiUsageLogs(session),
+    listAiDiagnosticLogs(session),
     listAiActionAudits(session),
+    listUserMemories(session),
+    listUserConversations(session),
   ]);
 
-  const aiProviders = providers.filter((p) => p.category === "ai");
+  const workspaceModules = listRegisteredModulesForRole(session.user.role_id);
+  const workspaceTools = listWorkspaceToolsMetadata(session.user.role_id);
 
   return (
     <AiStudioView
       initialProfile={profile}
-      initialAiProviders={aiProviders}
+      initialProviders={providers}
       initialDocs={documents}
       collections={KNOWLEDGE_COLLECTIONS}
       initialUsageLogs={usageLogs}
+      initialDiagnosticLogs={diagnosticLogs}
       initialActionAudits={actionAudits}
+      initialMemories={memories}
+      initialConversations={conversations}
+      workspaceModules={workspaceModules}
+      workspaceTools={workspaceTools}
       userRole={session.user.role_id}
     />
   );

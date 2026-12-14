@@ -1,29 +1,41 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireApiSession } from "@/lib/api-helpers";
-import {
-  fetchAvailableGeminiModels,
-  fetchAvailableGroqModels,
-} from "@/lib/ai/groq-engine";
 import { listAiUsageLogs } from "@/lib/ai/memory-store";
-import { getStoredAiProviderSecrets } from "@/lib/marketing/store";
+import {
+  discoverGeminiModelsWithSdk,
+  listAiDiagnosticLogs,
+  listAiProviderViews,
+  resolveAiExecutionContext,
+} from "@/lib/ai/provider-manager";
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireApiSession();
   if (!auth.ok) return auth.response;
+
+  const { searchParams } = new URL(request.url);
+  const liveRefresh = searchParams.get("refresh") === "true";
+
   try {
-    const [keys, usageLogs] = await Promise.all([
-      getStoredAiProviderSecrets(auth.session),
+    const [providers, ctx, usageLogs, diagnosticLogs] = await Promise.all([
+      listAiProviderViews(auth.session),
+      resolveAiExecutionContext(auth.session),
       listAiUsageLogs(auth.session),
+      listAiDiagnosticLogs(auth.session),
     ]);
 
-    const [groqCheck, geminiCheck] = await Promise.all([
-      keys.groqKey
-        ? fetchAvailableGroqModels(keys.groqKey)
-        : Promise.resolve({ ok: false, models: [], error: "Groq API key not set." }),
-      keys.geminiKey
-        ? fetchAvailableGeminiModels(keys.geminiKey)
-        : Promise.resolve({ ok: false, models: [], error: "Gemini API key not set." }),
-    ]);
+    const gemView = providers.find((p) => p.provider_key === "google_gemini");
+    let geminiModels = gemView?.discovered_models || [];
+    let geminiError = gemView?.last_error || undefined;
+
+    if (liveRefresh && ctx.gemini.apiKey) {
+      const disc = await discoverGeminiModelsWithSdk(ctx.gemini.apiKey);
+      if (disc.ok) {
+        geminiModels = disc.models;
+        geminiError = undefined;
+      } else {
+        geminiError = disc.error;
+      }
+    }
 
     const totalRequests = usageLogs.length;
     const totalTokensIn = usageLogs.reduce((s, u) => s + (u.tokens_in || 0), 0);
@@ -39,22 +51,24 @@ export async function GET() {
     const rateLimitErrors = usageLogs.filter((u) => u.status === "rate_limited").length;
 
     return NextResponse.json({
-      groq: {
-        configured: Boolean(keys.groqKey),
-        connected: groqCheck.ok,
-        error: groqCheck.error,
-        models: groqCheck.models,
-      },
+      primary_provider: ctx.primaryProvider,
+      providers,
       gemini: {
-        configured: Boolean(keys.geminiKey),
-        connected: geminiCheck.ok,
-        error: geminiCheck.error,
-        models: geminiCheck.models,
-        selected_model: keys.geminiModel,
+        configured: Boolean(ctx.gemini.apiKey),
+        status: ctx.gemini.status,
+        connected: ctx.gemini.status === "connected_tested",
+        error: geminiError,
+        models: geminiModels,
+        selected_model: ctx.gemini.defaultModel,
+        fast_model: ctx.gemini.fastModel,
+        analysis_model: ctx.gemini.analysisModel,
+        multimodal_model: ctx.gemini.multimodalModel,
+        embedding_model: ctx.gemini.embeddingModel,
       },
-      fallback_configured: {
-        gemini: Boolean(keys.geminiKey),
-        openai: Boolean(keys.openaiKey),
+      groq: {
+        configured: Boolean(ctx.groq.apiKey),
+        backup_enabled: ctx.groq.backupEnabled,
+        models: providers.find((p) => p.provider_key === "groq_ai")?.discovered_models || [],
       },
       usage_summary: {
         total_requests: totalRequests,
@@ -64,7 +78,8 @@ export async function GET() {
         avg_tool_duration_ms: avgToolMs,
         rate_limit_errors: rateLimitErrors,
       },
-      usage_logs: usageLogs.slice(0, 30),
+      usage_logs: usageLogs.slice(0, 40),
+      diagnostic_logs: diagnosticLogs.slice(0, 50),
     });
   } catch (err) {
     return jsonError(err instanceof Error ? err.message : "Failed to load AI telemetry", 500);

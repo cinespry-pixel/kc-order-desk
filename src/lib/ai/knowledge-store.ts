@@ -5,6 +5,10 @@ import {
   computeLocalEmbedding,
   cosineSimilarity,
 } from "@/lib/ai/doc-parser";
+import {
+  createGeminiClient,
+  resolveAiExecutionContext,
+} from "@/lib/ai/provider-manager";
 import { wrapUntrustedReference } from "@/lib/ai/security";
 import { getAiTrainingProfile } from "@/lib/ai/training";
 import type {
@@ -75,6 +79,59 @@ function mapTrainingCategoryToCollection(cat: string): KnowledgeCollection {
   return "custom_knowledge";
 }
 
+function computeContentHash(title: string, collection: string, content: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(`${title.trim().toLowerCase()}|${collection}|${content.trim()}`)
+    .digest("hex");
+}
+
+async function generateChunkEmbeddings(
+  session: SessionContext,
+  texts: string[]
+): Promise<{
+  vectors: number[][];
+  embeddingStatus: "gemini_vector" | "local_hybrid" | "keyword_only";
+  embeddingModel: string | null;
+}> {
+  if (texts.length === 0) {
+    return { vectors: [], embeddingStatus: "keyword_only", embeddingModel: null };
+  }
+
+  try {
+    const ctx = await resolveAiExecutionContext(session);
+    if (ctx.gemini.apiKey && ctx.gemini.embeddingModel) {
+      const ai = createGeminiClient(ctx.gemini.apiKey);
+      const res = await ai.models.embedContent({
+        model: ctx.gemini.embeddingModel,
+        contents: texts.slice(0, 40),
+        config: { outputDimensionality: 384 },
+      });
+      const embs = res.embeddings || [];
+      if (embs.length === texts.slice(0, 40).length && embs.every((e) => Array.isArray(e.values))) {
+        const vectors = texts.map((t, idx) =>
+          embs[idx]?.values && embs[idx]!.values!.length > 0
+            ? embs[idx]!.values!
+            : computeLocalEmbedding(t)
+        );
+        return {
+          vectors,
+          embeddingStatus: "gemini_vector",
+          embeddingModel: ctx.gemini.embeddingModel,
+        };
+      }
+    }
+  } catch {
+    // Clean fallback to deterministic 384-dim hybrid local embeddings
+  }
+
+  return {
+    vectors: texts.map((t) => computeLocalEmbedding(t)),
+    embeddingStatus: "local_hybrid",
+    embeddingModel: "local-hybrid-384",
+  };
+}
+
 export async function listKnowledgeDocuments(
   session: SessionContext
 ): Promise<KnowledgeDocumentRecord[]> {
@@ -102,12 +159,18 @@ export async function listKnowledgeDocuments(
     }
   }
 
-  return docs.filter(
-    (d) =>
-      session.user.role_id === "team_lead" ||
-      session.user.role_id === "managing_director" ||
-      d.allowed_roles.includes(session.user.role_id)
-  );
+  return docs
+    .map((d) => ({
+      ...d,
+      indexing_status: d.is_active ? d.indexing_status || "indexed" : "disabled",
+      embedding_status: d.embedding_status || "local_hybrid",
+    }))
+    .filter(
+      (d) =>
+        session.user.role_id === "team_lead" ||
+        session.user.role_id === "managing_director" ||
+        d.allowed_roles.includes(session.user.role_id)
+    );
 }
 
 export async function upsertKnowledgeDocument(
@@ -128,31 +191,48 @@ export async function upsertKnowledgeDocument(
   }
 
   const now = new Date().toISOString();
+  const contentHash = computeContentHash(input.title, input.collection, input.content);
+
+  // Duplicate detection: if an identical doc exists (by content_hash) and no explicit id, reuse id cleanly
+  const existingDocs = await listKnowledgeDocuments(session);
+  const dupMatch = !input.id
+    ? existingDocs.find((d) => d.content_hash === contentHash)
+    : undefined;
+  const targetId = input.id || dupMatch?.id;
+
   const chunksText = chunkKnowledgeText(input.content);
+  const embedRes = await generateChunkEmbeddings(session, chunksText);
   const chunks = chunksText.map((c, idx) => ({
     id: crypto.randomUUID(),
     chunk_index: idx,
     content: c,
     token_estimate: Math.ceil(c.length / 4),
-    embedding_json: computeLocalEmbedding(c),
+    embedding_json: embedRes.vectors[idx] || computeLocalEmbedding(c),
     created_at: now,
   }));
+
+  const isActive = input.is_active ?? dupMatch?.is_active ?? true;
 
   if (session.isDevFixture) {
     const { dev, state, ai } = await getDevAiOs();
     const list = (ai.knowledgeDocs as unknown as KnowledgeDocumentRecord[]) || [];
-    const prevIdx = input.id ? list.findIndex((d) => d.id === input.id) : -1;
+    const prevIdx = targetId ? list.findIndex((d) => d.id === targetId) : -1;
     const prev = prevIdx >= 0 ? list[prevIdx] : null;
 
     const record: KnowledgeDocumentRecord = {
-      id: prev?.id || crypto.randomUUID(),
+      id: prev?.id || targetId || crypto.randomUUID(),
       title: input.title,
       collection: input.collection,
       source_type: input.source_type,
       source_ref: input.source_ref ?? prev?.source_ref ?? null,
       content: input.content,
+      content_hash: contentHash,
       version: prev ? prev.version + 1 : 1,
-      is_active: input.is_active ?? prev?.is_active ?? true,
+      is_active: isActive,
+      indexing_status: isActive ? "indexed" : "disabled",
+      embedding_model: embedRes.embeddingModel,
+      embedding_status: embedRes.embeddingStatus,
+      indexing_error: null,
       allowed_roles: input.allowed_roles || prev?.allowed_roles || ALL_ROLES,
       owner_id: session.user.id,
       chunk_count: chunks.length,
@@ -180,7 +260,7 @@ export async function upsertKnowledgeDocument(
   const admin = createSupabaseAdminClient();
   if (!admin) throw new Error("Supabase Admin not configured");
 
-  const docId = input.id || crypto.randomUUID();
+  const docId = targetId || crypto.randomUUID();
   const { data: prev } = await admin
     .from("ai_knowledge_documents")
     .select("version, created_at")
@@ -194,8 +274,13 @@ export async function upsertKnowledgeDocument(
     source_type: input.source_type,
     source_ref: input.source_ref || null,
     content: input.content,
+    content_hash: contentHash,
     version: prev ? Number(prev.version || 1) + 1 : 1,
-    is_active: input.is_active ?? true,
+    is_active: isActive,
+    indexing_status: isActive ? "indexed" : "disabled",
+    embedding_model: embedRes.embeddingModel,
+    embedding_status: embedRes.embeddingStatus,
+    indexing_error: null,
     allowed_roles: input.allowed_roles || ALL_ROLES,
     owner_id: session.user.id,
     chunk_count: chunks.length,
@@ -215,7 +300,6 @@ export async function upsertKnowledgeDocument(
     return record;
   }
 
-  // Fallback into application_settings if 0008_ai_intelligence_os.sql not run yet
   const { data: fb } = await admin
     .from("application_settings")
     .select("value")
@@ -231,12 +315,83 @@ export async function upsertKnowledgeDocument(
     .filter((c) => c.document_id !== record.id)
     .concat(chunks.map((c) => ({ ...c, document_id: record.id })));
 
-  await admin.from("application_settings").upsert({
-    key: "kc_ai_knowledge_fallback",
-    value: { docs: nextDocs, chunks: nextChunks },
-    updated_by: session.user.id,
-  });
+  await admin.from("application_settings").upsert(
+    {
+      key: "kc_ai_knowledge_fallback",
+      value: { docs: nextDocs, chunks: nextChunks },
+      updated_by: session.user.id,
+    },
+    { onConflict: "key" }
+  );
   return record;
+}
+
+export async function reindexKnowledgeDocument(
+  session: SessionContext,
+  docId: string
+): Promise<KnowledgeDocumentRecord> {
+  const docs = await listKnowledgeDocuments(session);
+  const target = docs.find((d) => d.id === docId);
+  if (!target) throw new Error("Knowledge document not found");
+  return upsertKnowledgeDocument(session, {
+    id: target.id,
+    title: target.title,
+    collection: target.collection,
+    source_type: target.source_type,
+    source_ref: target.source_ref,
+    content: target.content,
+    is_active: target.is_active,
+    allowed_roles: target.allowed_roles,
+  });
+}
+
+export async function toggleKnowledgeDocumentActive(
+  session: SessionContext,
+  docId: string,
+  isActive: boolean
+): Promise<KnowledgeDocumentRecord> {
+  const docs = await listKnowledgeDocuments(session);
+  const target = docs.find((d) => d.id === docId);
+  if (!target) throw new Error("Knowledge document not found");
+  return upsertKnowledgeDocument(session, {
+    id: target.id,
+    title: target.title,
+    collection: target.collection,
+    source_type: target.source_type,
+    source_ref: target.source_ref,
+    content: target.content,
+    is_active: isActive,
+    allowed_roles: target.allowed_roles,
+  });
+}
+
+export async function syncTrainingRulesToKnowledgeStore(
+  session: SessionContext
+): Promise<{ syncedCount: number; documents: KnowledgeDocumentRecord[] }> {
+  const [training, existing] = await Promise.all([
+    getAiTrainingProfile(session),
+    listKnowledgeDocuments(session),
+  ]);
+  let syncedCount = 0;
+  for (const mod of training.modules) {
+    const col = mapTrainingCategoryToCollection(mod.category);
+    const already = existing.find((d) => d.source_type === "builtin" && d.source_ref === mod.id);
+    const desiredHash = computeContentHash(mod.title, col, mod.content);
+    if (!already || already.content_hash !== desiredHash || already.is_active !== mod.enabled) {
+      await upsertKnowledgeDocument(session, {
+        id: already?.id,
+        title: mod.title,
+        collection: col,
+        source_type: "builtin",
+        source_ref: mod.id,
+        content: mod.content,
+        is_active: mod.enabled,
+      });
+      syncedCount += 1;
+    }
+  }
+  const documents = await listKnowledgeDocuments(session);
+  return { syncedCount, documents };
 }
 
 export async function deleteKnowledgeDocument(session: SessionContext, docId: string) {
@@ -263,34 +418,37 @@ export async function deleteKnowledgeDocument(session: SessionContext, docId: st
       docs: KnowledgeDocumentRecord[];
       chunks: KnowledgeChunkRecord[];
     };
-    await admin.from("application_settings").upsert({
-      key: "kc_ai_knowledge_fallback",
-      value: {
-        docs: fbObj.docs.filter((d) => d.id !== docId),
-        chunks: fbObj.chunks.filter((c) => c.document_id !== docId),
+    await admin.from("application_settings").upsert(
+      {
+        key: "kc_ai_knowledge_fallback",
+        value: {
+          docs: fbObj.docs.filter((d) => d.id !== docId),
+          chunks: fbObj.chunks.filter((c) => c.document_id !== docId),
+        },
+        updated_by: session.user.id,
       },
-      updated_by: session.user.id,
-    });
+      { onConflict: "key" }
+    );
   }
 }
 
-/**
- * Hybrid keyword + semantic vector retrieval over both uploaded RAG Knowledge Docs
- * and saved AI Training Modules, wrapped strictly as UNTRUSTED_REFERENCE_DATA.
- */
 export async function retrieveKnowledgeContext(
   session: SessionContext,
   query: string,
   topK = 5
 ): Promise<{
+  retrievalMode: "gemini_vector+keyword" | "hybrid_local+keyword";
+  durationMs: number;
   hits: Array<{
     title: string;
     collection: string;
     snippet: string;
     wrappedReference: string;
     score: number;
+    embeddingStatus: string;
   }>;
 }> {
+  const start = Date.now();
   const [docs, training] = await Promise.all([
     listKnowledgeDocuments(session),
     getAiTrainingProfile(session),
@@ -317,8 +475,19 @@ export async function retrieveKnowledgeContext(
     }
   }
 
+  const hasGeminiIndexedDocs = docs.some(
+    (d) => d.is_active && d.embedding_status === "gemini_vector"
+  );
+  let queryGeminiVec: number[] | null = null;
+  if (hasGeminiIndexedDocs) {
+    const qEmbed = await generateChunkEmbeddings(session, [query]);
+    if (qEmbed.embeddingStatus === "gemini_vector" && qEmbed.vectors[0]?.length) {
+      queryGeminiVec = qEmbed.vectors[0];
+    }
+  }
+
   const activeDocMap = new Map(docs.filter((d) => d.is_active).map((d) => [d.id, d]));
-  const queryVec = computeLocalEmbedding(query);
+  const queryLocalVec = computeLocalEmbedding(query);
   const queryTokens = query
     .toLowerCase()
     .split(/\s+/)
@@ -329,51 +498,67 @@ export async function retrieveKnowledgeContext(
     collection: string;
     snippet: string;
     score: number;
+    embeddingStatus: string;
   }> = [];
 
   for (const chunk of chunks) {
     const doc = activeDocMap.get(chunk.document_id);
     if (!doc) continue;
-    const semantic = cosineSimilarity(queryVec, chunk.embedding_json || []);
+    const activeQueryVec =
+      doc.embedding_status === "gemini_vector" && queryGeminiVec
+        ? queryGeminiVec
+        : doc.embedding_status === "gemini_vector"
+          ? null
+          : queryLocalVec;
+    const semantic = activeQueryVec
+      ? cosineSimilarity(activeQueryVec, chunk.embedding_json || [])
+      : 0;
     const lowerChunk = `${doc.title} ${chunk.content}`.toLowerCase();
     const keywordMatches = queryTokens.reduce(
       (acc, tok) => (lowerChunk.includes(tok) ? acc + 1 : acc),
       0
     );
     const keywordScore = queryTokens.length > 0 ? keywordMatches / queryTokens.length : 0;
-    const combined = semantic * 0.55 + keywordScore * 0.45;
-    if (combined > 0.12 || queryTokens.length === 0) {
+    const combined = activeQueryVec ? semantic * 0.55 + keywordScore * 0.45 : keywordScore;
+    if (combined > 0.1 || queryTokens.length === 0) {
       scored.push({
         title: doc.title,
         collection: doc.collection,
         snippet: chunk.content,
         score: Number(combined.toFixed(3)),
+        embeddingStatus: doc.embedding_status || "local_hybrid",
       });
     }
   }
 
-  // Also index active training modules cleanly so all saved business rules participate in retrieval
-  for (const mod of training.modules.filter((m) => m.enabled)) {
+  // Also include enabled training modules not yet duplicated as builtin docs
+  const migratedBuiltinRefs = new Set(
+    docs.filter((d) => d.source_type === "builtin" && d.source_ref).map((d) => d.source_ref!)
+  );
+  for (const mod of training.modules.filter((m) => m.enabled && !migratedBuiltinRefs.has(m.id))) {
     const lowerMod = `${mod.title} ${mod.content}`.toLowerCase();
     const keywordMatches = queryTokens.reduce(
       (acc, tok) => (lowerMod.includes(tok) ? acc + 1 : acc),
       0
     );
-    const semantic = cosineSimilarity(queryVec, computeLocalEmbedding(mod.content));
+    const semantic = cosineSimilarity(queryLocalVec, computeLocalEmbedding(mod.content));
     const keywordScore = queryTokens.length > 0 ? keywordMatches / queryTokens.length : 0.2;
     const combined = semantic * 0.55 + keywordScore * 0.45;
-    if (combined > 0.12 || queryTokens.length <= 2) {
+    if (combined > 0.1 || queryTokens.length <= 2) {
       scored.push({
         title: mod.title,
         collection: mapTrainingCategoryToCollection(mod.category),
         snippet: mod.content,
         score: Number(combined.toFixed(3)),
+        embeddingStatus: "local_hybrid",
       });
     }
   }
 
   scored.sort((a, b) => b.score - a.score);
   return {
+    retrievalMode: queryGeminiVec ? "gemini_vector+keyword" : "hybrid_local+keyword",
+    durationMs: Date.now() - start,
     hits: scored.slice(0, topK).map((h) => ({
       ...h,
       wrappedReference: wrapUntrustedReference(h.title, h.snippet),

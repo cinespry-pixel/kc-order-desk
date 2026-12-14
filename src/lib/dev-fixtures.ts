@@ -94,6 +94,8 @@ export interface DevFixtureState {
     insights: Array<Record<string, unknown>>;
     usageLogs: Array<Record<string, unknown>>;
     actionAudits: Array<Record<string, unknown>>;
+    providerConfigs?: Record<string, Record<string, unknown>>;
+    diagnosticsLogs?: Array<Record<string, unknown>>;
   };
   marketing?: {
     contacts: Array<Record<string, unknown>>;

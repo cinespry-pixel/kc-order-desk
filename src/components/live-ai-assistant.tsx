@@ -76,7 +76,7 @@ export function LiveAiAssistant({
   const [activity, setActivity] = useState<string | null>(null);
   const [streamingReply, setStreamingReply] = useState("");
   const [activeEngine, setActiveEngine] = useState<string>(
-    "KC Live AI · Gemini & Groq + 38 Live Tools"
+    "Google Gemini Primary + Native Tools"
   );
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -96,7 +96,7 @@ export function LiveAiAssistant({
     setInput("");
     setLoading(true);
     setStreamingReply("");
-    setActivity("Routing workspace context…");
+    setActivity("Connecting to Google Gemini…");
 
     const controller = new AbortController();
     abortRef.current = controller;

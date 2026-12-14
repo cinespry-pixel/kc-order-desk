@@ -199,7 +199,7 @@ export async function createOrGetConversation(
 export async function mutateConversation(
   session: SessionContext,
   id: string,
-  action: "rename" | "pin" | "archive" | "delete",
+  action: "rename" | "pin" | "archive" | "delete" | "summarize",
   title?: string
 ) {
   if (session.isDevFixture) {
@@ -212,6 +212,7 @@ export async function mutateConversation(
       ai.messages = (ai.messages || []).filter((m) => m.conversation_id !== id);
     } else {
       if (action === "rename" && title) target.title = title.trim();
+      if (action === "summarize" && title) target.summary = title.trim();
       if (action === "pin") target.is_pinned = !target.is_pinned;
       if (action === "archive") target.is_archived = !target.is_archived;
       target.updated_at = new Date().toISOString();
@@ -240,6 +241,7 @@ export async function mutateConversation(
     if (!selErr && existing) {
       const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
       if (action === "rename" && title) patch.title = title.trim();
+      if (action === "summarize" && title) patch.summary = title.trim();
       if (action === "pin") patch.is_pinned = !existing.is_pinned;
       if (action === "archive") patch.is_archived = !existing.is_archived;
       await admin
@@ -268,6 +270,7 @@ export async function mutateConversation(
     const target = fbObj.conversations.find((c) => c.id === id);
     if (target) {
       if (action === "rename" && title) target.title = title.trim();
+      if (action === "summarize" && title) target.summary = title.trim();
       if (action === "pin") target.is_pinned = !target.is_pinned;
       if (action === "archive") target.is_archived = !target.is_archived;
       target.updated_at = new Date().toISOString();

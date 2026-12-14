@@ -9,7 +9,10 @@ import {
   KNOWLEDGE_COLLECTIONS,
   deleteKnowledgeDocument,
   listKnowledgeDocuments,
+  reindexKnowledgeDocument,
   retrieveKnowledgeContext,
+  syncTrainingRulesToKnowledgeStore,
+  toggleKnowledgeDocumentActive,
   upsertKnowledgeDocument,
 } from "@/lib/ai/knowledge-store";
 import type { KnowledgeCollection } from "@/lib/ai/types";
@@ -103,6 +106,40 @@ export async function POST(request: Request) {
     return NextResponse.json({ document }, { status: 201 });
   } catch (err) {
     return jsonError(err instanceof Error ? err.message : "Failed to save knowledge", 400);
+  }
+}
+
+export async function PATCH(request: Request) {
+  const auth = await requireApiSession(["team_lead", "ecommerce_manager"]);
+  if (!auth.ok) return auth.response;
+  const body = (await request.json().catch(() => null)) as {
+    action?: "reindex" | "toggle_active" | "sync_builtin_rules";
+    id?: string;
+    is_active?: boolean;
+  } | null;
+
+  try {
+    if (body?.action === "sync_builtin_rules") {
+      const res = await syncTrainingRulesToKnowledgeStore(auth.session);
+      return NextResponse.json(res);
+    }
+    if (body?.action === "reindex" && body.id) {
+      const document = await reindexKnowledgeDocument(auth.session, body.id);
+      const documents = await listKnowledgeDocuments(auth.session);
+      return NextResponse.json({ document, documents });
+    }
+    if (body?.action === "toggle_active" && body.id) {
+      const document = await toggleKnowledgeDocumentActive(
+        auth.session,
+        body.id,
+        Boolean(body.is_active)
+      );
+      const documents = await listKnowledgeDocuments(auth.session);
+      return NextResponse.json({ document, documents });
+    }
+    return jsonError("Unsupported knowledge PATCH action", 400);
+  } catch (err) {
+    return jsonError(err instanceof Error ? err.message : "Knowledge update failed", 400);
   }
 }
 

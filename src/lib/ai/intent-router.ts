@@ -91,18 +91,29 @@ export function routeUserIntent(prompt: string): RoutedIntentResult {
     ) ||
     /\b(iniku|epdi|ethana|poguthu|macha|da|orders)\b/i.test(q)
   ) {
+    const delayedCheck = /\b(why|delay|delayed|slow|bottleneck)\b/i.test(q);
     return {
       intent: "order_management",
       needsWorkspaceTools: true,
       needsKnowledgeBase: true,
       isCasualGreeting: false,
-      suggestedTools: [
-        "get_order_summary",
-        "get_pending_orders",
-        "get_overdue_orders",
-        "get_unfulfilled_orders",
-        "get_payment_pending_summary",
-      ],
+      suggestedTools: delayedCheck
+        ? [
+            "get_today_orders",
+            "get_order_summary",
+            "get_pending_orders",
+            "get_overdue_orders",
+            "get_employee_attendance",
+            "get_employee_workload",
+          ]
+        : [
+            "get_today_orders",
+            "get_order_summary",
+            "get_pending_orders",
+            "get_overdue_orders",
+            "get_unfulfilled_orders",
+            "get_payment_pending_summary",
+          ],
       modelTier: "reasoning",
     };
   }

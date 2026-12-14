@@ -1,3 +1,4 @@
+import type { FunctionDeclaration } from "@google/genai";
 import {
   getDashboardDataForSession,
   getIntegrationsAndSettings,
@@ -27,7 +28,7 @@ import {
 } from "@/lib/marketing/store";
 import { canViewCustomerContactDetails } from "@/lib/rbac";
 import { getIstBusinessDate } from "@/lib/timezone";
-import type { SessionContext } from "@/lib/types";
+import type { SessionContext, UserRole } from "@/lib/types";
 
 export interface ToolEnvelope {
   ok: boolean;
@@ -349,6 +350,24 @@ export const AI_TOOL_DEFINITIONS: ToolDefinitionSpec[] = [
   {
     type: "function",
     function: {
+      name: "get_today_orders",
+      description:
+        "Get today's Asia/Kolkata (midnight-to-midnight IST) orders breakdown, internal statuses, Shopify fulfillment counts, and revenue.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_business_report",
+      description:
+        "Generate structured executive business report combining Order Desk, staff workload, attendance, and marketing KPIs.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "get_system_errors",
       description: "Check failed API logs, webhook errors, and notification delivery failures.",
       parameters: { type: "object", properties: {} },
@@ -401,17 +420,21 @@ export const AI_TOOL_DEFINITIONS: ToolDefinitionSpec[] = [
 
 export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   get_workspace_overview: "Checking KC Workspace overview…",
+  get_today_orders: "Checking today's orders (IST)…",
   get_order_summary: "Checking live orders summary…",
   get_pending_orders: "Inspecting pending & held orders…",
   get_overdue_orders: "Checking overdue SLA orders…",
   get_unfulfilled_orders: "Checking unfulfilled Shopify orders…",
+  get_payment_pending_orders: "Reviewing COD & payment-pending orders…",
   get_payment_pending_summary: "Reviewing COD & payment-pending orders…",
   search_orders: "Searching order records…",
   get_order_details: "Reading order details…",
   get_shopify_sales: "Checking Shopify sales & sync health…",
   search_products: "Searching catalog products…",
   get_product_details: "Fetching product pricing & details…",
+  get_inventory_summary: "Checking catalog availability…",
   get_inventory_status: "Checking catalog availability…",
+  get_customer_insights: "Checking authorized CRM contact…",
   get_customer_details: "Checking authorized CRM contact…",
   get_customer_purchase_history: "Reviewing customer purchase history…",
   get_team_directory: "Checking KC team directory…",
@@ -423,31 +446,133 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   get_content_calendar: "Checking Content & Social calendar…",
   get_marketing_overview: "Analyzing marketing performance…",
   get_campaign_performance: "Inspecting campaign delivery & ROI…",
+  get_instagram_analytics: "Checking Instagram Auto DM traces…",
   get_instagram_insights: "Checking Instagram Auto DM traces…",
   get_whatsapp_analytics: "Checking WhatsApp notifications & status…",
+  get_unanswered_messages: "Scanning unanswered inbox threads…",
   get_unanswered_conversations: "Scanning unanswered inbox threads…",
+  get_email_reports: "Reviewing Email Marketing stats…",
   get_email_campaign_reports: "Reviewing Email Marketing stats…",
+  get_sms_reports: "Reviewing SMS DLT reports…",
   get_sms_campaign_reports: "Reviewing SMS DLT reports…",
   get_voice_call_reports: "Checking AI Voice call logs…",
   get_customer_segments: "Inspecting CRM audience segments…",
   get_marketing_expenses: "Checking marketing expenses…",
   get_revenue_attribution: "Calculating channel revenue attribution…",
   get_integration_health: "Checking integration health…",
+  get_api_errors: "Inspecting API & webhook error logs…",
   get_system_errors: "Inspecting API & webhook error logs…",
   get_automation_logs: "Reading automation & sync logs…",
+  search_company_knowledge: "Searching company knowledge base…",
   get_business_knowledge: "Searching company knowledge base…",
   search_workspace: "Searching KC Workspace modules…",
+  get_business_report: "Compiling live executive report…",
   navigate_to_page: "Locating workspace route…",
+};
+
+const TOOL_MODULE_META: Record<
+  string,
+  { module: string; permission: "all" | "ops" | "mgmt" | "pii" }
+> = {
+  get_workspace_overview: { module: "Overview Dashboard", permission: "all" },
+  get_today_orders: { module: "All Orders", permission: "ops" },
+  get_order_summary: { module: "All Orders", permission: "ops" },
+  get_pending_orders: { module: "On Hold Orders", permission: "ops" },
+  get_overdue_orders: { module: "Overdue Orders", permission: "ops" },
+  get_unfulfilled_orders: { module: "Unfulfilled Orders", permission: "ops" },
+  get_payment_pending_summary: { module: "Payment Pending", permission: "ops" },
+  search_orders: { module: "All Orders", permission: "ops" },
+  get_order_details: { module: "Order Detail Drawer", permission: "ops" },
+  get_shopify_sales: { module: "Shopify Integration", permission: "ops" },
+  search_products: { module: "App & Storefront Catalog", permission: "all" },
+  get_product_details: { module: "App & Storefront Catalog", permission: "all" },
+  get_inventory_status: { module: "App & Storefront Catalog", permission: "all" },
+  get_customer_details: { module: "Audience & CRM", permission: "pii" },
+  get_customer_purchase_history: { module: "Audience & CRM", permission: "pii" },
+  get_team_directory: { module: "Team Directory", permission: "all" },
+  get_employee_workload: { module: "Tasks & Updates", permission: "all" },
+  get_employee_attendance: { module: "Attendance & Shifts", permission: "all" },
+  get_employee_tasks: { module: "Tasks & Updates", permission: "all" },
+  get_team_performance: { module: "Reports & Analytics", permission: "ops" },
+  get_pending_tasks: { module: "Tasks & Updates", permission: "all" },
+  get_content_calendar: { module: "Content Studio", permission: "all" },
+  get_marketing_overview: { module: "Marketing Overview", permission: "all" },
+  get_campaign_performance: { module: "Campaign Manager", permission: "all" },
+  get_instagram_insights: { module: "Instagram Auto DM", permission: "all" },
+  get_whatsapp_analytics: { module: "WhatsApp Automation", permission: "all" },
+  get_unanswered_conversations: { module: "Unified Inbox", permission: "all" },
+  get_email_campaign_reports: { module: "Email Marketing", permission: "all" },
+  get_sms_campaign_reports: { module: "SMS Marketing", permission: "all" },
+  get_voice_call_reports: { module: "AI Voice Calling", permission: "mgmt" },
+  get_customer_segments: { module: "Audience & CRM", permission: "ops" },
+  get_marketing_expenses: { module: "Marketing Reports", permission: "mgmt" },
+  get_revenue_attribution: { module: "Marketing Reports", permission: "mgmt" },
+  get_integration_health: { module: "Integrations & Settings", permission: "all" },
+  get_system_errors: { module: "Activity & API Logs", permission: "mgmt" },
+  get_automation_logs: { module: "Activity Logs", permission: "mgmt" },
+  get_business_knowledge: { module: "Knowledge Studio", permission: "all" },
+  search_workspace: { module: "Workspace Registry", permission: "all" },
+  get_business_report: { module: "Reports & Analytics", permission: "ops" },
+  navigate_to_page: { module: "Workspace Navigation", permission: "all" },
+};
+
+function isToolPermittedForRole(toolName: string, role: UserRole): boolean {
+  const perm = TOOL_MODULE_META[toolName]?.permission || "all";
+  if (perm === "all") return true;
+  if (perm === "ops") return role !== "creative_staff";
+  if (perm === "mgmt") return ["managing_director", "team_lead", "ecommerce_manager"].includes(role);
+  if (perm === "pii") return canViewCustomerContactDetails(role);
+  return true;
+}
+
+export function listWorkspaceToolsMetadata(role: UserRole) {
+  return AI_TOOL_DEFINITIONS.map((t) => {
+    const meta = TOOL_MODULE_META[t.function.name] || {
+      module: "KC Workspace",
+      permission: "all",
+    };
+    return {
+      name: t.function.name,
+      description: t.function.description,
+      module: meta.module,
+      required_permission: meta.permission,
+      permitted: isToolPermittedForRole(t.function.name, role),
+    };
+  });
+}
+
+export function getGeminiFunctionDeclarationsForRole(role: UserRole): FunctionDeclaration[] {
+  return AI_TOOL_DEFINITIONS.filter((t) => isToolPermittedForRole(t.function.name, role)).map(
+    (t) => ({
+      name: t.function.name,
+      description: t.function.description,
+      parametersJsonSchema: t.function.parameters,
+    })
+  );
+}
+
+const TOOL_ALIASES: Record<string, string> = {
+  get_payment_pending_orders: "get_payment_pending_summary",
+  get_inventory_summary: "get_inventory_status",
+  get_instagram_analytics: "get_instagram_insights",
+  get_unanswered_messages: "get_unanswered_conversations",
+  get_email_reports: "get_email_campaign_reports",
+  get_sms_reports: "get_sms_campaign_reports",
+  get_customer_insights: "get_customer_details",
+  get_api_errors: "get_system_errors",
+  search_company_knowledge: "get_business_knowledge",
 };
 
 export async function executeWorkspaceTool(
   session: SessionContext,
-  toolName: string,
-  args: Record<string, unknown> = {}
+  rawToolName: string,
+  args: Record<string, unknown> = {},
+  options?: { allowExternalDataSharing?: boolean }
 ): Promise<{ envelope: ToolEnvelope; trace: AiToolExecutionTrace }> {
+  const toolName = TOOL_ALIASES[rawToolName] || rawToolName;
   const start = Date.now();
   const timestamp_ist = `${getIstBusinessDate()} (IST)`;
-  const label = TOOL_ACTIVITY_LABELS[toolName] || `Running ${toolName}…`;
+  const label = TOOL_ACTIVITY_LABELS[rawToolName] || TOOL_ACTIVITY_LABELS[toolName] || `Running ${rawToolName}…`;
 
   const wrap = (
     source: string,
@@ -465,7 +590,7 @@ export async function executeWorkspaceTool(
       data: redacted,
     };
     const trace: AiToolExecutionTrace = {
-      name: toolName,
+      name: rawToolName,
       label,
       duration_ms,
       source,
@@ -482,7 +607,9 @@ export async function executeWorkspaceTool(
     const isMgmt = ["managing_director", "team_lead", "ecommerce_manager"].includes(
       session.user.role_id
     );
-    const canSeeCustomerPii = canViewCustomerContactDetails(session.user.role_id);
+    const externalSharingAllowed = options?.allowExternalDataSharing !== false;
+    const canSeeCustomerPii =
+      externalSharingAllowed && canViewCustomerContactDetails(session.user.role_id);
 
     switch (toolName) {
       case "get_workspace_overview": {
@@ -519,6 +646,87 @@ export async function executeWorkspaceTool(
         });
       }
 
+      case "get_today_orders": {
+        if (isCreative) {
+          return wrap("Order Desk", { restricted: true }, "Creative staff role cannot inspect order records.", false);
+        }
+        const todayIst = getIstBusinessDate();
+        const allOrders = await listOrdersForSession(session, {});
+        const todaysOrders = allOrders.filter(
+          (o) => getIstBusinessDate(o.shopify_created_at) === todayIst
+        );
+        const byInternal: Record<string, number> = {};
+        const byShopifyFulfillment: Record<string, number> = {};
+        let revenue = 0;
+        for (const o of todaysOrders) {
+          byInternal[o.internal_status] = (byInternal[o.internal_status] || 0) + 1;
+          byShopifyFulfillment[o.shopify_fulfillment_status] =
+            (byShopifyFulfillment[o.shopify_fulfillment_status] || 0) + 1;
+          revenue += Number(o.total_amount || 0);
+        }
+        return wrap("Today's Orders (Midnight-Midnight IST)", {
+          business_date_ist: todayIst,
+          todays_count: todaysOrders.length,
+          todays_internal_status_breakdown: byInternal,
+          todays_shopify_fulfillment_breakdown: byShopifyFulfillment,
+          todays_value_inr: isMgmt && externalSharingAllowed ? Math.round(revenue) : undefined,
+          sample_orders: todaysOrders.slice(0, 12).map((o) => ({
+            order_number: o.shopify_order_number,
+            internal_status: o.internal_status,
+            shopify_fulfillment_status: o.shopify_fulfillment_status,
+            shopify_payment_status: o.shopify_payment_status,
+            priority: o.priority,
+            created_at: o.shopify_created_at,
+          })),
+        });
+      }
+
+      case "get_business_report": {
+        if (isCreative) {
+          return wrap("Reports & Analytics", { restricted: true }, "Creative staff role cannot access executive reports.", false);
+        }
+        const [dash, mkt, tasks, att] = await Promise.all([
+          getDashboardDataForSession(session),
+          getMarketingOverviewMetrics(session),
+          listTeamTasks(session),
+          listAttendanceSessions(session, getIstBusinessDate()),
+        ]);
+        return wrap("KC Workspace Executive Business Report (IST)", {
+          business_date_ist: dash.business_date_ist,
+          orders: {
+            total_orders: dash.total_orders,
+            todays_new_orders: dash.todays_new_orders,
+            unfulfilled_orders: dash.unfulfilled_orders,
+            partially_fulfilled_orders: dash.partially_fulfilled_orders,
+            overdue_orders: dash.overdue_orders,
+            on_hold_orders: dash.on_hold_orders,
+            fulfilled_today: dash.fulfilled_today,
+            completed_today_internal: dash.completed_today_internal,
+            daily_completion_pct: dash.daily_completion_pct,
+            pending_reason_breakdown: dash.pending_reason_breakdown,
+          },
+          financials_inr:
+            isMgmt && externalSharingAllowed
+              ? {
+                  total_order_value: dash.total_order_value,
+                  average_order_value: dash.average_order_value,
+                  pending_order_value: dash.pending_order_value,
+                  marketing_attributed_revenue: mkt.campaign_attributed_revenue_inr,
+                  marketing_expenses: mkt.marketing_expenses_inr,
+                }
+              : undefined,
+          team: {
+            online_today_count: att.sessions.filter((s) => !s.logout_at).length,
+            open_tasks: tasks.tasks.filter((t) => t.status !== "completed").length,
+          },
+          marketing: {
+            active_campaigns: mkt.active_campaigns,
+            pending_inbox_replies: mkt.pending_customer_replies,
+            messages_sent: mkt.messages_sent,
+          },
+        });
+      }
+
       case "get_order_summary": {
         if (isCreative) {
           return wrap("Order Desk", { restricted: true }, "Creative staff role cannot inspect order records.", false);
@@ -545,18 +753,26 @@ export async function executeWorkspaceTool(
 
       case "get_pending_orders": {
         if (isCreative) return wrap("Orders", { restricted: true }, "Restricted for creative role.", false);
-        const [orders, dash] = await Promise.all([
+        const [allActive, onHoldOrders, dash] = await Promise.all([
+          listOrdersForSession(session, {}),
           listOrdersForSession(session, { internalStatus: "on_hold" }),
           getDashboardDataForSession(session),
         ]);
-        return wrap("On-Hold & Pending Reasons", {
-          count: orders.length,
+        const internalPending = allActive.filter(
+          (o) => !o.is_cancelled && o.internal_status !== "completed"
+        );
+        return wrap("Pending & On-Hold Internal Orders (Distinct from Shopify Fulfillment)", {
+          note: "Internal processing status (Unassigned/Processing/Packing/Ready to Dispatch/On Hold) is strictly separate from Shopify fulfillment_status.",
+          internal_pending_total: internalPending.length,
+          on_hold_total: onHoldOrders.length,
           reason_breakdown: dash.pending_reason_breakdown,
-          sample: orders.slice(0, 12).map((o) => ({
+          sample: internalPending.slice(0, 12).map((o) => ({
             order_number: o.shopify_order_number,
             internal_status: o.internal_status,
+            shopify_fulfillment_status: o.shopify_fulfillment_status,
+            shopify_payment_status: o.shopify_payment_status,
             priority: o.priority,
-            total_amount: isMgmt ? o.total_amount : undefined,
+            total_amount: isMgmt && externalSharingAllowed ? o.total_amount : undefined,
             created_at: o.shopify_created_at,
           })),
         });
