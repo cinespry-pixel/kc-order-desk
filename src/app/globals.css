@@ -259,12 +259,110 @@ body {
   );
 }
 
+/* Gemini-inspired KC Logo Optical Scanner & Fetching Animations */
+@keyframes kc-orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kc-scan-beam {
+  0% {
+    transform: translateY(-25%);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(185%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-25%);
+    opacity: 0.45;
+  }
+}
+
+@keyframes kc-gemini-shimmer {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -180% 0;
+  }
+}
+
+@keyframes kc-sparkle-breathe {
+  0%,
+  100% {
+    transform: scale(0.92) rotate(0deg);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.16) rotate(12deg);
+    opacity: 1;
+  }
+}
+
+.kc-gemini-ring {
+  background: conic-gradient(
+    from 0deg,
+    var(--accent-primary) 0deg,
+    #4285f4 95deg,
+    #8b5cf6 185deg,
+    transparent 265deg,
+    var(--accent-primary) 360deg
+  );
+  animation: kc-orbit-spin 1.65s linear infinite;
+}
+
+.kc-scan-beam {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(207, 24, 114, 0.28) 55%,
+    var(--accent-primary) 100%
+  );
+  animation: kc-scan-beam 1.55s cubic-bezier(0.45, 0.05, 0.25, 1) infinite;
+}
+
+.kc-gemini-bar {
+  background-color: var(--bg-panel);
+  background-image: linear-gradient(
+    90deg,
+    var(--bg-panel) 0%,
+    var(--accent-soft) 45%,
+    rgba(66, 133, 244, 0.14) 55%,
+    var(--bg-panel) 100%
+  );
+  background-size: 220% 100%;
+  animation: kc-gemini-shimmer 1.6s ease-in-out infinite;
+}
+
+.dark .kc-gemini-bar {
+  background-image: linear-gradient(
+    90deg,
+    var(--bg-panel) 0%,
+    rgba(228, 61, 143, 0.2) 45%,
+    rgba(96, 165, 250, 0.18) 55%,
+    var(--bg-panel) 100%
+  );
+}
+
+.kc-sparkle-pulse {
+  animation: kc-sparkle-breathe 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kc-wordmark-shine {
     animation: none !important;
     background: none;
     color: var(--text-ink);
     -webkit-text-fill-color: var(--text-ink);
+  }
+  .kc-gemini-ring,
+  .kc-scan-beam,
+  .kc-gemini-bar,
+  .kc-sparkle-pulse {
+    animation: none !important;
   }
   *,
   *::before,

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Bot, CheckCircle2, Plus, Send, Sparkles, TrendingUp } from "lucide-react";
+import { KcGeminiScanner } from "@/components/ai/kc-gemini-scanner";
 import type { UserRole } from "@/lib/types";
 import {
   Button,
@@ -138,7 +139,7 @@ export function MarketingCopilotView({ userRole }: { userRole: UserRole }) {
             </div>
 
             <div className="min-h-[320px] space-y-3 rounded-[12px] border border-rule bg-panel/40 p-4">
-              {history.length === 0 ? (
+              {history.length === 0 && !loading ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center">
                   <Bot className="h-8 w-8 text-accent" />
                   <p className="mt-2 text-[13.5px] font-semibold text-ink">
@@ -190,6 +191,14 @@ export function MarketingCopilotView({ userRole }: { userRole: UserRole }) {
                     </div>
                   </div>
                 ))
+              )}
+              {loading && (
+                <div className="max-w-[92%] rounded-[12px] border border-rule bg-surface p-3.5">
+                  <KcGeminiScanner
+                    compact
+                    activityLabel="Scanning campaigns, CRM & Shopify attribution…"
+                  />
+                </div>
               )}
             </div>
 

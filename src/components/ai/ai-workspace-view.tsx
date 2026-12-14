@@ -3,10 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Activity,
   Archive,
   ArrowUpRight,
-  Bot,
   Brain,
   CheckCircle2,
   ChevronDown,
@@ -31,6 +29,10 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import {
+  KcGeminiScanner,
+  KcLogoScannerOrb,
+} from "@/components/ai/kc-gemini-scanner";
 import type {
   AiActionPreview,
   AiConversationRecord,
@@ -646,7 +648,7 @@ export function AiWorkspaceView({
               >
                 <Menu className="h-4 w-4" />
               </button>
-              <Bot className="h-4 w-4 text-accent" />
+              <KcLogoScannerOrb size="sm" active={streaming} />
               <span className="text-[13.5px] font-semibold text-ink">
                 KC Live AI Workspace
               </span>
@@ -1001,31 +1003,18 @@ export function AiWorkspaceView({
                 );
               })}
 
-              {/* Live Streaming Bubble & Real Tool Activity */}
+              {/* Live Streaming Bubble & Real Gemini KC Logo Scanning Animation */}
               {streaming && (
-                <div className="rounded-[14px] border border-rule bg-surface p-4 shadow-sm">
-                  {activityLabel && (
-                    <div className="mb-2 flex items-center gap-2 text-[12px] font-medium text-accent">
-                      <Activity className="h-3.5 w-3.5 animate-pulse" />
-                      <span>{activityLabel}</span>
+                <div className="space-y-3 rounded-[14px] border border-rule bg-surface p-4 shadow-sm">
+                  <KcGeminiScanner
+                    activityLabel={activityLabel}
+                    traces={streamingTraces}
+                    streamingText={streamingText}
+                  />
+                  {streamingText && (
+                    <div className="border-t border-rule/60 pt-2.5">
+                      <MarkdownRenderer content={streamingText} />
                     </div>
-                  )}
-                  {streamingTraces.length > 0 && (
-                    <div className="mb-2 flex flex-wrap gap-1.5 text-[11px] text-muted">
-                      {streamingTraces.map((tr, i) => (
-                        <span
-                          key={i}
-                          className="rounded-[6px] border border-rule bg-panel px-2 py-0.5"
-                        >
-                          ✓ {tr.source} ({tr.duration_ms}ms)
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {streamingText ? (
-                    <MarkdownRenderer content={streamingText} />
-                  ) : (
-                    <p className="text-[12.5px] text-muted">Generating response…</p>
                   )}
                 </div>
               )}

@@ -5,8 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Activity,
-  Bot,
   CheckCircle2,
   Copy,
   Maximize2,
@@ -18,6 +16,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import {
+  KcGeminiScanner,
+  KcLogoScannerOrb,
+} from "@/components/ai/kc-gemini-scanner";
 import { MarkdownRenderer } from "@/components/ai/markdown-renderer";
 import { useToast } from "@/components/toast-provider";
 import type { AiActionPreview, AiToolExecutionTrace } from "@/lib/ai/types";
@@ -262,10 +264,8 @@ export function LiveAiAssistant({
               {/* Header */}
               <div className="flex items-start justify-between gap-2 border-b border-rule px-4 py-3.5">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-[8px] bg-accent-soft text-accent">
-                      <Bot className="h-4 w-4" />
-                    </div>
+                  <div className="flex items-center gap-2.5">
+                    <KcLogoScannerOrb size="sm" active={loading} />
                     <h2 className="text-[14.5px] font-semibold text-ink">KC Live AI Analyst</h2>
                   </div>
                   <p className="mt-1 truncate text-[11px] text-muted">
@@ -421,17 +421,16 @@ export function LiveAiAssistant({
                       </div>
                     ))}
                     {loading && (
-                      <div className="rounded-[12px] border border-rule bg-surface px-3.5 py-2.5 text-[12.5px]">
-                        {activity && (
-                          <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-medium text-accent">
-                            <Activity className="h-3.5 w-3.5 animate-pulse" />
-                            <span>{activity}</span>
+                      <div className="space-y-2.5 rounded-[12px] border border-rule bg-surface px-3.5 py-3 text-[12.5px]">
+                        <KcGeminiScanner
+                          compact
+                          activityLabel={activity}
+                          streamingText={streamingReply}
+                        />
+                        {streamingReply && (
+                          <div className="border-t border-rule/60 pt-2">
+                            <MarkdownRenderer content={streamingReply} />
                           </div>
-                        )}
-                        {streamingReply ? (
-                          <MarkdownRenderer content={streamingReply} />
-                        ) : (
-                          <span className="text-muted">Analyzing live workspace…</span>
                         )}
                       </div>
                     )}
