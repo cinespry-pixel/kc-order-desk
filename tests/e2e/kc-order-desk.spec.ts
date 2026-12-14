@@ -395,9 +395,19 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Dry Run Flow" }).click();
     await expect(page.getByText("Dry Run").first()).toBeVisible();
 
-    // AI & Intelligence Studio (/ai-studio): verify tabs, RAG Knowledge Upload, Personality & Training, and Usage
+    // AI & Intelligence Studio (/ai-studio): verify changing/replacing & disconnecting API key, RAG Knowledge Upload, Personality & Training, and Usage
     await page.goto("/ai-studio");
     await expect(page.getByText("AI API Keys & Training Studio")).toBeVisible();
+    await page.getByRole("button", { name: /Google Gemini 2\.5 Flash/i }).click();
+    await page.locator('input[name="ai-api-key-google_gemini"]').fill("AIzaDummyTestKeyReplace123456");
+    await page.getByRole("button", { name: "Save Only" }).click();
+    await expect(page.getByText(/An API key is currently saved for/i)).toBeVisible();
+    await page.locator('input[name="ai-api-key-google_gemini"]').fill("AIzaDummyTestKeySecond789012");
+    await page.getByRole("button", { name: "Save Only" }).click();
+    await expect(page.getByRole("button", { name: "Disconnect Key" })).toBeVisible();
+    await page.getByRole("button", { name: "Disconnect Key" }).click();
+    await expect(page.getByText(/An API key is currently saved for/i)).not.toBeVisible();
+
     await page.getByRole("button", { name: /2\. Knowledge Base RAG/i }).click();
     await page.getByPlaceholder(/Kanchipuram Bridal Silk/i).fill("Store Return Policy");
     await page

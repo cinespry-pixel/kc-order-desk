@@ -716,17 +716,20 @@ export async function saveOrTestMarketingProvider(
   } else {
     const admin = createSupabaseAdminClient();
     if (admin) {
-      const { error: upsertErr } = await admin.from("marketing_providers").upsert({
-        provider_key: input.provider_key,
-        category: meta.category,
-        display_name: meta.display_name,
-        status,
-        config: nextConfig,
-        secrets_encrypted: nextSecrets,
-        last_tested_at: lastTestedAt,
-        last_error: lastError,
-        updated_by: session.user.id,
-      });
+      const { error: upsertErr } = await admin.from("marketing_providers").upsert(
+        {
+          provider_key: input.provider_key,
+          category: meta.category,
+          display_name: meta.display_name,
+          status,
+          config: nextConfig,
+          secrets_encrypted: nextSecrets,
+          last_tested_at: lastTestedAt,
+          last_error: lastError,
+          updated_by: session.user.id,
+        },
+        { onConflict: "provider_key" }
+      );
       if (upsertErr) {
         const { data: fbRow } = await admin
           .from("application_settings")
@@ -741,11 +744,14 @@ export async function saveOrTestMarketingProvider(
           last_tested_at: lastTestedAt,
           last_error: lastError,
         };
-        const { error: fbErr } = await admin.from("application_settings").upsert({
-          key: "marketing_providers_state",
-          value: fbMap,
-          updated_by: session.user.id,
-        });
+        const { error: fbErr } = await admin.from("application_settings").upsert(
+          {
+            key: "marketing_providers_state",
+            value: fbMap,
+            updated_by: session.user.id,
+          },
+          { onConflict: "key" }
+        );
         if (fbErr) throw new Error(fbErr.message);
       }
     }
@@ -800,33 +806,11 @@ export async function getStoredAiProviderSecrets(session: SessionContext): Promi
     } else {
       const admin = createSupabaseAdminClient();
       if (admin) {
-        const { data: fbRow } = await admin
-          .from("application_settings")
-          .select("value")
-          .eq("key", "marketing_providers_state")
-          .maybeSingle();
-        const fbMap = (fbRow?.value || {}) as Record<
-          string,
-          { config?: Record<string, string>; secrets?: Record<string, string> }
-        >;
-        if (fbMap.google_gemini?.secrets?.api_key)
-          geminiKey = fbMap.google_gemini.secrets.api_key;
-        if (fbMap.google_gemini?.config?.model)
-          geminiModel = String(fbMap.google_gemini.config.model);
-        if (fbMap.groq_ai?.secrets?.api_key)
-          groqKey = fbMap.groq_ai.secrets.api_key;
-        if (fbMap.groq_ai?.config?.model)
-          groqModel = String(fbMap.groq_ai.config.model);
-        if (fbMap.openai_ai?.secrets?.api_key)
-          openaiKey = fbMap.openai_ai.secrets.api_key;
-        if (fbMap.openai_ai?.config?.model)
-          openaiModel = String(fbMap.openai_ai.config.model);
-
         const { data, error } = await admin
           .from("marketing_providers")
           .select("provider_key, config, secrets_encrypted")
           .in("provider_key", ["google_gemini", "groq_ai", "openai_ai"]);
-        if (!error && data) {
+        if (!error && data && data.length > 0) {
           for (const row of data) {
             const sec = (row.secrets_encrypted || {}) as Record<string, string>;
             const cfg = (row.config || {}) as Record<string, string>;
@@ -841,6 +825,28 @@ export async function getStoredAiProviderSecrets(session: SessionContext): Promi
               if (cfg.model) openaiModel = cfg.model;
             }
           }
+        } else {
+          const { data: fbRow } = await admin
+            .from("application_settings")
+            .select("value")
+            .eq("key", "marketing_providers_state")
+            .maybeSingle();
+          const fbMap = (fbRow?.value || {}) as Record<
+            string,
+            { config?: Record<string, string>; secrets?: Record<string, string> }
+          >;
+          if (fbMap.google_gemini?.secrets?.api_key)
+            geminiKey = fbMap.google_gemini.secrets.api_key;
+          if (fbMap.google_gemini?.config?.model)
+            geminiModel = String(fbMap.google_gemini.config.model);
+          if (fbMap.groq_ai?.secrets?.api_key)
+            groqKey = fbMap.groq_ai.secrets.api_key;
+          if (fbMap.groq_ai?.config?.model)
+            groqModel = String(fbMap.groq_ai.config.model);
+          if (fbMap.openai_ai?.secrets?.api_key)
+            openaiKey = fbMap.openai_ai.secrets.api_key;
+          if (fbMap.openai_ai?.config?.model)
+            openaiModel = String(fbMap.openai_ai.config.model);
         }
       }
     }

@@ -22,7 +22,7 @@ const moduleSchema = z.object({
 });
 
 const trainingSaveSchema = z.object({
-  action: z.enum(["save_training", "reset_defaults", "save_ai_key"]),
+  action: z.enum(["save_training", "reset_defaults", "save_ai_key", "disconnect_ai_key"]),
   preferred_provider: z
     .enum(["auto", "google_gemini", "groq_ai", "openai_ai", "builtin"])
     .optional(),
@@ -98,6 +98,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ profile: saved, message: "Reset to KC pre-trained knowledge." });
     }
 
+    if (data.action === "disconnect_ai_key") {
+      if (!data.provider_key) {
+        return jsonError("Select an AI provider to disconnect.", 400);
+      }
+      const saveRes = await saveOrTestMarketingProvider(auth.session, {
+        provider_key: data.provider_key,
+        action: "disconnect",
+        config: {},
+        secrets: {},
+      });
+      let updatedProfile = await getAiTrainingProfile(auth.session);
+      if (updatedProfile.preferred_provider === data.provider_key) {
+        updatedProfile = await saveAiTrainingProfile(auth.session, {
+          ...updatedProfile,
+          preferred_provider: "auto",
+        });
+      }
+      return NextResponse.json({
+        ok: true,
+        message: saveRes.message,
+        profile: updatedProfile,
+        aiProviders: saveRes.providers.filter((p) => p.category === "ai"),
+      });
+    }
+
     if (data.action === "save_ai_key") {
       if (!data.provider_key || !data.api_key) {
         return jsonError("Select an AI provider and paste your API key.", 400);
@@ -116,10 +141,8 @@ export async function POST(request: Request) {
 
       let updatedProfile = await getAiTrainingProfile(auth.session);
       if (
-        saveRes.ok &&
-        (data.provider_key === "google_gemini" || data.provider_key === "groq_ai") &&
-        (updatedProfile.preferred_provider === "builtin" ||
-          updatedProfile.preferred_provider === "auto")
+        (saveRes.ok || !data.verify_live) &&
+        (data.provider_key === "google_gemini" || data.provider_key === "groq_ai")
       ) {
         updatedProfile = await saveAiTrainingProfile(auth.session, {
           ...updatedProfile,

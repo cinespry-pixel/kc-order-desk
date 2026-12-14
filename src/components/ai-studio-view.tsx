@@ -128,17 +128,29 @@ export function AiStudioView({
 
   const canManage =
     userRole === "team_lead" || userRole === "ecommerce_manager";
+  const selectedProviderState = aiProviders.find(
+    (p) => p.provider_key === selectedProvider
+  );
 
   function selectProvider(key: "groq_ai" | "google_gemini" | "openai_ai") {
     setSelectedProvider(key);
     setApiKeyInput("");
-    if (key === "groq_ai") setModelInput("llama-3.3-70b-versatile");
+    const existing = aiProviders.find((p) => p.provider_key === key);
+    const savedModel = existing?.config?.model ? String(existing.config.model) : "";
+    if (savedModel) setModelInput(savedModel);
+    else if (key === "groq_ai") setModelInput("llama-3.3-70b-versatile");
     else if (key === "google_gemini") setModelInput("gemini-2.5-flash");
     else setModelInput("gpt-4o-mini");
   }
 
-  async function saveApiKey() {
-    if (!canManage || !apiKeyInput.trim()) {
+  async function saveApiKey(verifyLive = true) {
+    if (!canManage) {
+      pushToast("Sign in as Team Lead or Ecommerce Manager to edit AI keys", {
+        variant: "error",
+      });
+      return;
+    }
+    if (!apiKeyInput.trim()) {
       pushToast("Paste an API key first", { variant: "error" });
       return;
     }
@@ -152,7 +164,7 @@ export function AiStudioView({
           provider_key: selectedProvider,
           api_key: apiKeyInput.trim(),
           model: modelInput.trim(),
-          verify_live: true,
+          verify_live: verifyLive,
         }),
       });
       const json = await res.json();
@@ -160,10 +172,36 @@ export function AiStudioView({
       if (Array.isArray(json.aiProviders)) setAiProviders(json.aiProviders);
       if (json.profile) setProfile(json.profile);
       setApiKeyInput("");
-      pushToast(json.message || "AI key saved & verified", {
+      pushToast(json.message || "AI key saved", {
         variant: json.ok === false ? "error" : "success",
       });
       if (json.ok) void refreshModels();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Failed", { variant: "error" });
+    } finally {
+      setSavingKey(false);
+    }
+  }
+
+  async function disconnectApiKey() {
+    if (!canManage) return;
+    setSavingKey(true);
+    try {
+      const res = await fetch("/api/ai/training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "disconnect_ai_key",
+          provider_key: selectedProvider,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to disconnect key");
+      if (Array.isArray(json.aiProviders)) setAiProviders(json.aiProviders);
+      if (json.profile) setProfile(json.profile);
+      setApiKeyInput("");
+      pushToast(json.message || "API key removed cleanly", { variant: "info" });
+      void refreshModels();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : "Failed", { variant: "error" });
     } finally {
@@ -473,58 +511,108 @@ export function AiStudioView({
                 })}
               </div>
 
-              <div className="grid grid-cols-1 gap-3 rounded-[12px] border border-rule bg-panel/40 p-4 sm:grid-cols-12">
-                <div className="sm:col-span-6">
-                  <label className="text-[12px] font-medium text-ink">
-                    Paste API Key ({selectedProvider})
-                  </label>
-                  <div className="relative mt-1">
-                    <input
-                      type={showKey ? "text" : "password"}
-                      disabled={!canManage}
-                      value={apiKeyInput}
-                      onChange={(e) => setApiKeyInput(e.target.value)}
-                      placeholder={
-                        selectedProvider === "groq_ai"
-                          ? "gsk_... from console.groq.com"
-                          : selectedProvider === "google_gemini"
-                            ? "AIza... from aistudio.google.com"
-                            : "sk-... OpenAI key"
-                      }
-                      className="h-9.5 w-full rounded-[9px] border border-rule bg-surface pl-3 pr-9 text-[13px] text-ink outline-none focus:border-accent"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowKey((s) => !s)}
-                      aria-label={showKey ? "Hide API key" : "Show API key"}
-                      className="absolute right-2.5 top-2.5 text-muted hover:text-ink"
-                    >
-                      {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+              <div className="space-y-3 rounded-[12px] border border-rule bg-panel/40 p-4">
+                {!canManage && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-amber/40 bg-amber-soft/40 px-3 py-2 text-[12px] text-amber">
+                    <span>
+                      Read-only role ({userRole.replace(/_/g, " ")}): Sign in as Team Lead (Deepak) or Ecommerce Manager (Kanish) to change or remove AI API keys.
+                    </span>
+                    <Link href="/profile" className="font-semibold underline">
+                      Switch Account
+                    </Link>
                   </div>
-                </div>
-                <div className="sm:col-span-3">
-                  <label className="text-[12px] font-medium text-ink">Default Model ID</label>
-                  <input
-                    disabled={!canManage}
-                    value={modelInput}
-                    onChange={(e) => setModelInput(e.target.value)}
-                    className="mt-1 h-9.5 w-full rounded-[9px] border border-rule bg-surface px-3 text-[13px] text-ink"
-                  />
-                </div>
-                <div className="flex items-end sm:col-span-3">
-                  {canManage && (
-                    <Button
-                      variant="primary"
-                      size="md"
-                      className="w-full"
-                      disabled={savingKey || !apiKeyInput.trim()}
-                      onClick={saveApiKey}
-                    >
-                      <KeyRound className="h-3.5 w-3.5" />
-                      {savingKey ? "Verifying..." : "Save & Verify Key"}
-                    </Button>
-                  )}
+                )}
+
+                {selectedProviderState?.has_secrets && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-emerald/30 bg-emerald-soft/40 px-3 py-2 text-[12px] text-emerald">
+                    <span>
+                      An API key is currently saved for <strong>{selectedProvider}</strong>. Paste a new key below to replace it, or disconnect it.
+                    </span>
+                    {canManage && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        disabled={savingKey}
+                        onClick={disconnectApiKey}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Disconnect Key
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="sm:col-span-5">
+                    <label className="text-[12px] font-medium text-ink">
+                      {selectedProviderState?.has_secrets
+                        ? `Replace API Key (${selectedProvider})`
+                        : `Paste API Key (${selectedProvider})`}
+                    </label>
+                    <div className="relative mt-1">
+                      <input
+                        name={`ai-api-key-${selectedProvider}`}
+                        autoComplete="new-password"
+                        spellCheck={false}
+                        type={showKey ? "text" : "password"}
+                        disabled={!canManage}
+                        value={apiKeyInput}
+                        onChange={(e) => setApiKeyInput(e.target.value)}
+                        placeholder={
+                          selectedProviderState?.has_secrets
+                            ? "•••••••••••• (paste new key to replace)"
+                            : selectedProvider === "groq_ai"
+                              ? "gsk_... from console.groq.com"
+                              : selectedProvider === "google_gemini"
+                                ? "AIza... from aistudio.google.com"
+                                : "sk-... OpenAI key"
+                        }
+                        className="h-10 w-full rounded-[9px] border border-rule bg-surface pl-3 pr-9 text-[13px] text-ink outline-none focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowKey((s) => !s)}
+                        aria-label={showKey ? "Hide API key" : "Show API key"}
+                        className="absolute right-2.5 top-2.5 text-muted hover:text-ink"
+                      >
+                        {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="text-[12px] font-medium text-ink">Default Model ID</label>
+                    <input
+                      disabled={!canManage}
+                      value={modelInput}
+                      onChange={(e) => setModelInput(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-[9px] border border-rule bg-surface px-3 text-[13px] text-ink disabled:cursor-not-allowed disabled:opacity-60"
+                    />
+                  </div>
+                  <div className="flex items-end gap-2 sm:col-span-4">
+                    {canManage && (
+                      <>
+                        <Button
+                          variant="primary"
+                          size="md"
+                          className="flex-1"
+                          disabled={savingKey || !apiKeyInput.trim()}
+                          onClick={() => saveApiKey(true)}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          {savingKey ? "Saving..." : "Save & Verify Key"}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          disabled={savingKey || !apiKeyInput.trim()}
+                          title="Save key directly without waiting for live verification"
+                          onClick={() => saveApiKey(false)}
+                        >
+                          Save Only
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
