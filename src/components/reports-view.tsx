@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Download, FileSpreadsheet, Send } from "lucide-react";
+import { BarChart3, Download, FileSpreadsheet, Send, Sliders, Users } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -18,6 +18,7 @@ import {
   PageHeader,
   PageTransition,
   SectionHeader,
+  StudioTabs,
   SurfaceCard,
 } from "@/components/ui/primitives";
 import { shiftIstDateDays } from "@/lib/timezone";
@@ -35,10 +36,17 @@ export function ReportsView({
   const { pushToast } = useToast();
   const [metrics, setMetrics] = useState(initialMetrics);
   const [preview, setPreview] = useState(initialPreview);
+  const [viewTab, setViewTab] = useState<"orders" | "team" | "builder">("orders");
   const [period, setPeriod] = useState<"daily" | "weekly" | "monthly" | "custom">("daily");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [builderFormat, setBuilderFormat] = useState<"csv" | "xlsx">("xlsx");
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("view");
+    if (v === "team" || v === "builder" || v === "orders") setViewTab(v);
+  }, []);
 
   async function loadPeriod(
     next: "daily" | "weekly" | "monthly" | "custom",
@@ -156,6 +164,70 @@ export function ReportsView({
           </div>
         }
       />
+
+      <StudioTabs<"orders" | "team" | "builder">
+        layoutId="kc-reports-view-tab"
+        activeTab={viewTab}
+        onChange={setViewTab}
+        tabs={[
+          { id: "orders", label: "Sales & Order Reports", icon: BarChart3 },
+          { id: "team", label: "Team Productivity", icon: Users },
+          { id: "builder", label: "Custom Report Builder", icon: Sliders },
+        ]}
+      />
+
+      {viewTab === "builder" && (
+        <SurfaceCard padding="md" className="space-y-4">
+          <div>
+            <h2 className="text-[18px] font-semibold text-ink">Custom Report Builder</h2>
+            <p className="text-[13.5px] text-muted">
+              Select an IST business date window and export verified non-double-counted operational telemetry.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-[12.5px] font-medium text-muted">From Date (IST)</label>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13.5px]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[12.5px] font-medium text-muted">To Date (IST)</label>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13.5px]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[12.5px] font-medium text-muted">Export Format</label>
+              <select
+                value={builderFormat}
+                onChange={(e) => setBuilderFormat(e.target.value as "csv" | "xlsx")}
+                className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[13.5px]"
+              >
+                <option value="xlsx">Excel Workbook (.xlsx)</option>
+                <option value="csv">Comma Separated (.csv)</option>
+              </select>
+            </div>
+            <div className="flex items-end">
+              <a
+                href={`/api/reports/export?format=${builderFormat}&${exportQuery.toString()}`}
+                className="w-full"
+              >
+                <Button variant="primary" size="md" className="w-full">
+                  <Download className="h-4 w-4" />
+                  Download Custom Report
+                </Button>
+              </a>
+            </div>
+          </div>
+        </SurfaceCard>
+      )}
 
       {period === "custom" && (
         <SurfaceCard padding="sm" className="flex flex-wrap items-center gap-2.5">

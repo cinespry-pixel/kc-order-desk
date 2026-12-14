@@ -3,8 +3,13 @@
 @tailwind utilities;
 
 :root {
-  --font-sans: "Inter Variable", "Inter";
-  --font-mono: "IBM Plex Mono";
+  --font-sans: "Inter Variable", "Inter", "Noto Sans Tamil", "Latha", "Tamil MN", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --kc-font-scale: 1;
+  --kc-cell-py: 0.75rem;
+  --kc-cell-px: 1rem;
+  --kc-card-p: 1.25rem;
+  --kc-stack-gap: 1.5rem;
   --bg-canvas: #f7f7f5;
   --bg-surface: #ffffff;
   --bg-panel: #f1f1ee;
@@ -70,10 +75,37 @@
   border-color: var(--border-rule);
 }
 
+html {
+  font-size: calc(16px * var(--kc-font-scale, 1));
+}
+
+html[data-density="compact"] {
+  --kc-cell-py: 0.5rem;
+  --kc-cell-px: 0.75rem;
+  --kc-card-p: 1rem;
+  --kc-stack-gap: 1rem;
+}
+
+html[data-density="comfortable"] {
+  --kc-cell-py: 0.75rem;
+  --kc-cell-px: 1rem;
+  --kc-card-p: 1.25rem;
+  --kc-stack-gap: 1.5rem;
+}
+
+html[data-density="spacious"] {
+  --kc-cell-py: 1rem;
+  --kc-cell-px: 1.25rem;
+  --kc-card-p: 1.5rem;
+  --kc-stack-gap: 2rem;
+}
+
 html,
 body {
   background-color: var(--bg-canvas);
   color: var(--text-ink);
+  font-size: 0.9375rem;
+  line-height: 1.55;
   overflow-x: hidden;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
@@ -106,16 +138,20 @@ body {
 
 @layer utilities {
   .editorial-label {
-    @apply text-[12px] font-medium tracking-[0.01em] text-muted;
+    @apply text-[13px] font-medium tracking-[0.01em] text-muted;
   }
   .ledger-cell {
-    @apply border-b border-rule px-4 py-3 text-[13px] align-middle;
+    padding: var(--kc-cell-py) var(--kc-cell-px);
+    @apply border-b border-rule text-[14px] sm:text-[14.5px] align-middle;
   }
   .kc-card {
     @apply rounded-[14px] border border-rule bg-surface shadow-card;
   }
   .kc-input {
-    @apply rounded-[10px] border border-rule-strong bg-surface text-[13px] text-ink outline-none transition-colors duration-150 focus:border-accent focus:ring-2 focus:ring-accent/15;
+    @apply rounded-[10px] border border-rule-strong bg-surface text-[15px] text-ink outline-none transition-colors duration-150 focus:border-accent focus:ring-2 focus:ring-accent/15;
+  }
+  .kc-metric-value {
+    @apply text-[30px] sm:text-[36px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-ink;
   }
 }
 

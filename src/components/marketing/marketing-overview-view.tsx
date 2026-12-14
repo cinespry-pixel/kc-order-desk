@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -29,7 +29,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { MarketingOverviewMetrics } from "@/lib/marketing/types";
+import type {
+  CustomerOpportunityItem,
+  MarketingOverviewMetrics,
+} from "@/lib/marketing/types";
 import type { UserRole } from "@/lib/types";
 import {
   AnimatedNumber,
@@ -61,6 +64,20 @@ export function MarketingOverviewView({
   const [channel, setChannel] = useState<string>("all");
   const [loading, setLoading] = useState(false);
   const [togglingStop, setTogglingStop] = useState(false);
+  const [opportunities, setOpportunities] = useState<CustomerOpportunityItem[]>([]);
+
+  useEffect(() => {
+    fetch("/api/marketing/ai-architect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "opportunities" }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.opportunities) setOpportunities(j.opportunities);
+      })
+      .catch(() => {});
+  }, []);
 
   const canManageControls = userRole === "team_lead" || userRole === "ecommerce_manager";
 
@@ -418,6 +435,46 @@ export function MarketingOverviewView({
           </div>
         </SurfaceCard>
       </div>
+
+      {/* Customer Opportunity Radar */}
+      {opportunities.length > 0 && (
+        <SurfaceCard padding="none">
+          <SectionHeader
+            title="Customer Opportunity Radar"
+            subtitle="Verified CRM & Inbox signals paired with clearly labeled AI revenue recommendations"
+          />
+          <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-2">
+            {opportunities.map((opp) => (
+              <div
+                key={opp.id}
+                className="flex flex-col justify-between gap-2.5 rounded-[12px] border border-rule bg-canvas p-4"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[14.5px] font-semibold text-ink">{opp.title}</span>
+                    <StatusPill
+                      status={opp.priority === "urgent" ? "failed" : "pending"}
+                      label={opp.priority}
+                    />
+                  </div>
+                  <p className="text-[13px] text-ink">{opp.verified_signal}</p>
+                  <p className="text-[12.5px] text-muted">{opp.ai_recommendation}</p>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[12.5px] font-semibold tabular-nums text-accent">
+                    Est. Potential: {formatInr(opp.estimated_potential_inr)}
+                  </span>
+                  <Link href={opp.target_href}>
+                    <Button variant="secondary" size="sm">
+                      {opp.action_label}
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </SurfaceCard>
+      )}
 
       {/* Live Marketing Activity Feed */}
       <SurfaceCard padding="none">

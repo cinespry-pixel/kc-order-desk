@@ -85,6 +85,25 @@ export function CampaignManagerView({
   const [simulation, setSimulation] = useState<CampaignSimulationResult | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // AI Campaign Architect state
+  const [architectGoal, setArchitectGoal] = useState(
+    "Create a Pongal campaign targeting repeat family combo customers"
+  );
+  const [architectLoading, setArchitectLoading] = useState(false);
+  const [architectResult, setArchitectResult] = useState<{
+    title: string;
+    recommended_segment: string;
+    recommended_segment_id: string | null;
+    whatsapp_template_draft: string;
+    email_subject_draft: string;
+    email_html_draft: string;
+    sms_draft: string;
+    social_reel_idea: string;
+    schedule_suggestion: string;
+    internal_tasks: string[];
+    engine: string;
+  } | null>(null);
+
   const canCreate = userRole !== "managing_director";
   const canApproveOrLaunch =
     userRole === "team_lead" || userRole === "ecommerce_manager";
@@ -97,6 +116,28 @@ export function CampaignManagerView({
     setSubject(p.subject);
     setBody(p.body);
     setSimulation(null);
+  }
+
+  async function runAiArchitect() {
+    if (!architectGoal.trim()) return;
+    setArchitectLoading(true);
+    try {
+      const res = await fetch("/api/marketing/ai-architect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "campaign", prompt: architectGoal.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Architect failed");
+      setArchitectResult(json.campaign_blueprint);
+      pushToast(`Campaign blueprint generated (${json.campaign_blueprint.engine})`, {
+        variant: "success",
+      });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Failed", { variant: "error" });
+    } finally {
+      setArchitectLoading(false);
+    }
   }
 
   async function runSimulator() {
@@ -210,6 +251,76 @@ export function CampaignManagerView({
         title="Campaign Manager"
         description="Build omnichannel campaigns with pre-send Campaign Simulator, Customer Fatigue Shield, approval gates, and Tamil festival presets."
       />
+
+      {/* AI Campaign Architect */}
+      <SurfaceCard padding="md" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[16px] font-semibold text-ink">AI Campaign Architect</h2>
+            <p className="text-[13px] text-muted">
+              Describe a business goal in plain language to draft segments, WhatsApp/Email/SMS copy, social hooks &amp; team tasks.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            value={architectGoal}
+            onChange={(e) => setArchitectGoal(e.target.value)}
+            placeholder="e.g. Create a Pongal campaign targeting repeat family combo customers"
+            className="h-10 flex-1 rounded-[10px] border border-rule-strong bg-canvas px-3 text-[14px] text-ink"
+          />
+          <Button
+            variant="primary"
+            size="md"
+            disabled={architectLoading}
+            onClick={runAiArchitect}
+          >
+            <Sparkles className="h-4 w-4" />
+            {architectLoading ? "Architecting..." : "Generate Blueprint"}
+          </Button>
+        </div>
+        {architectResult && (
+          <div className="space-y-2.5 rounded-[12px] border border-rule bg-panel/60 p-4 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-ink">
+                Recommended Segment: {architectResult.recommended_segment} ·{" "}
+                {architectResult.schedule_suggestion}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setName(architectResult.title);
+                  setChannel("whatsapp");
+                  if (architectResult.recommended_segment_id) {
+                    setSegmentId(architectResult.recommended_segment_id);
+                  }
+                  setSubject(architectResult.email_subject_draft);
+                  setBody(architectResult.whatsapp_template_draft);
+                  pushToast("Loaded AI blueprint into New Campaign Draft", {
+                    variant: "success",
+                  });
+                }}
+              >
+                Load Into Draft Form
+              </Button>
+            </div>
+            <p className="text-muted">
+              <strong className="text-ink">WhatsApp:</strong> {architectResult.whatsapp_template_draft}
+            </p>
+            <p className="text-muted">
+              <strong className="text-ink">Email Subject:</strong> {architectResult.email_subject_draft}
+            </p>
+            <p className="text-muted">
+              <strong className="text-ink">Social Hook:</strong> {architectResult.social_reel_idea}
+            </p>
+            <p className="text-muted">
+              <strong className="text-ink">Suggested Team Tasks:</strong>{" "}
+              {architectResult.internal_tasks.join(" · ")}
+            </p>
+          </div>
+        )}
+      </SurfaceCard>
 
       {/* Festival Campaign Studio */}
       <SurfaceCard padding="md">

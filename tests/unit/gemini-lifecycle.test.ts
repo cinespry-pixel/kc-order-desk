@@ -90,6 +90,10 @@ describe("KC Live AI 2.0 — Dynamic Discovery, Validation, Smart Repair & All 1
       // clean slate
     }
     vi.clearAllMocks();
+    generateContentMock.mockReset();
+    generateContentStreamMock.mockReset();
+    embedContentMock.mockReset();
+    listModelsMock.mockReset();
 
     listModelsMock.mockImplementation(async () => {
       const items = [

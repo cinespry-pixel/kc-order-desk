@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Bot,
@@ -112,6 +112,25 @@ export function AiStudioView({
 }) {
   const { pushToast } = useToast();
   const [activeTab, setActiveTab] = useState<StudioTab>("engine");
+
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab") as StudioTab | null;
+    if (
+      t &&
+      [
+        "engine",
+        "playground",
+        "knowledge",
+        "intelligence",
+        "personality",
+        "memory",
+        "usage",
+        "diagnostics",
+      ].includes(t)
+    ) {
+      setActiveTab(t);
+    }
+  }, []);
 
   const [profile, setProfile] = useState<KcAiTrainingProfile>(initialProfile);
   const [providers, setProviders] = useState<AiProviderConfigView[]>(initialProviders);

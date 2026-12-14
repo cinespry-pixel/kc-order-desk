@@ -1,6 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
+import {
+  type DisplayDensity,
+  type FontScaleOption,
+  type WorkspaceId,
+  useDisplayPreferences,
+} from "@/components/display-preferences-provider";
 import { useTheme } from "@/components/theme-provider";
 import { useToast } from "@/components/toast-provider";
 import {
@@ -21,6 +27,15 @@ export function ProfileView({
   staffProfile: StaffMember | null;
 }) {
   const { setTheme } = useTheme();
+  const {
+    density,
+    setDensity,
+    fontScale,
+    setFontScale,
+    defaultWorkspace,
+    setDefaultWorkspace,
+    favorites,
+  } = useDisplayPreferences();
   const { pushToast } = useToast();
   const [fullName, setFullName] = useState(initialProfile.full_name);
   const [phone, setPhone] = useState(initialProfile.phone_e164 || "");
@@ -125,6 +140,80 @@ export function ProfileView({
             {saving ? "Saving…" : "Save Profile"}
           </Button>
         </form>
+      </SurfaceCard>
+
+      <SurfaceCard padding="md" className="space-y-4">
+        <div>
+          <h2 className="text-[18px] font-semibold text-ink">
+            Display &amp; Workspace Personalization
+          </h2>
+          <p className="mt-0.5 text-[13.5px] text-muted">
+            Configure comfortable daily reading typography, spacing density, and landing workspace.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-ink">
+              Display Density
+            </label>
+            <select
+              value={density}
+              onChange={(e) => {
+                setDensity(e.target.value as DisplayDensity);
+                pushToast("Display density updated", { variant: "success" });
+              }}
+              className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[14px]"
+            >
+              <option value="compact">Compact (High Density)</option>
+              <option value="comfortable">Comfortable (Default)</option>
+              <option value="spacious">Spacious (Relaxed)</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-ink">
+              Interface Font Scale
+            </label>
+            <select
+              value={String(fontScale)}
+              onChange={(e) => {
+                setFontScale(Number(e.target.value) as FontScaleOption);
+                pushToast("Interface font scale updated", { variant: "success" });
+              }}
+              className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[14px]"
+            >
+              <option value="0.92">92% · Dense</option>
+              <option value="1">100% · Standard (15–16px)</option>
+              <option value="1.08">108% · Large</option>
+              <option value="1.15">115% · Extra Readable</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-ink">
+              Default Workspace
+            </label>
+            <select
+              value={defaultWorkspace}
+              onChange={(e) => {
+                setDefaultWorkspace(e.target.value as WorkspaceId);
+                pushToast("Default workspace updated", { variant: "success" });
+              }}
+              className="h-10 w-full rounded-[10px] border border-rule-strong bg-canvas px-3 text-[14px]"
+            >
+              <option value="home">Home</option>
+              <option value="order_desk">Order Desk</option>
+              <option value="marketing">Marketing</option>
+              <option value="team_creative">Team &amp; Creative</option>
+              <option value="ai_intelligence">AI &amp; Intelligence</option>
+              <option value="reports">Reports</option>
+              <option value="settings">Settings</option>
+            </select>
+          </div>
+        </div>
+
+        <p className="text-[12.5px] text-muted">
+          Pinned favorites ({favorites.length}): {favorites.join(", ") || "None"}
+        </p>
       </SurfaceCard>
 
       <SurfaceCard padding="md" className="space-y-2">

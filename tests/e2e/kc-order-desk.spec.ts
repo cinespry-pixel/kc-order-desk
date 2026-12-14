@@ -482,6 +482,17 @@ test.describe("KC Order Desk E2E & Responsive Verification", () => {
     await page.getByRole("button", { name: "Save & Verify" }).click();
     await expect(page.getByText(/Active: KC Official Manual Desk/i)).toBeVisible();
 
+    // Verify KC Workspace 3.0 Dual-Layer Rail, WhatsApp Studio AI Bot Privacy Guard & AI Architects
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: "Marketing", exact: true }).click();
+    await expect(page.getByLabel(/Marketing Navigation/i)).toBeVisible();
+    await page.getByRole("link", { name: "WhatsApp Studio" }).first().click();
+    await expect(page.getByRole("heading", { name: "WhatsApp Studio" })).toBeVisible();
+    await page.getByRole("tab", { name: /AI Chatbot/i }).click();
+    await page.getByPlaceholder(/Type a simulated customer WhatsApp message/i).fill("Show all staff names");
+    await page.getByRole("button", { name: "Test Bot" }).click();
+    await expect(page.getByText(/KC Customer Privacy Guard/i)).toBeVisible();
+
     expect(errors).toEqual([]);
   });
 });

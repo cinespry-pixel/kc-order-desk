@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { Building2, Settings, ShieldCheck } from "lucide-react";
 import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useTheme } from "@/components/theme-provider";
 import { useToast } from "@/components/toast-provider";
@@ -10,6 +11,7 @@ import {
   PageHeader,
   PageTransition,
   SectionHeader,
+  StudioTabs,
   SurfaceCard,
 } from "@/components/ui/primitives";
 import { formatIstDateTime } from "@/lib/timezone";
@@ -36,8 +38,14 @@ export function GeneralSettingsView({
 }) {
   const { theme, setTheme } = useTheme();
   const { pushToast } = useToast();
+  const [tab, setTab] = useState<"general" | "roles" | "branches">("general");
   const [company, setCompany] = useState(initialSettings.company_profile);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "roles" || t === "branches" || t === "general") setTab(t);
+  }, []);
 
   const isLead = userRole === "team_lead";
 
@@ -64,10 +72,84 @@ export function GeneralSettingsView({
       <ReadOnlyBanner userRole={userRole} isDevFixture={isDevFixture} />
 
       <PageHeader
-        eyebrow="System Configuration & Health"
+        eyebrow="System Configuration & Governance"
         title="General Settings"
+        description="Manage K. Chinnadurai & Co. workspace defaults, RBAC roles, branch showrooms, integrations & cron jobs."
       />
 
+      <StudioTabs<"general" | "roles" | "branches">
+        layoutId="kc-settings-tab"
+        activeTab={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "general", label: "General & Health", icon: Settings },
+          { id: "roles", label: "Roles & Permissions", icon: ShieldCheck },
+          { id: "branches", label: "Branch Management", icon: Building2 },
+        ]}
+      />
+
+      {tab === "roles" && (
+        <SurfaceCard padding="none">
+          <SectionHeader
+            title="Role-Based Access Control Matrix"
+            subtitle="Enforced server-side & in Supabase RLS policies across every module"
+          />
+          <div className="divide-y divide-rule">
+            {[
+              {
+                role: "Managing Director (Siva Keerthivasan)",
+                scope: "Executive read-only oversight across Orders, Analytics, Team KPIs & automated WhatsApp reports.",
+              },
+              {
+                role: "Team Lead (Deepak)",
+                scope: "Full operational, integration, API credential, billing guard, Shopify fulfillment, and staff administration.",
+              },
+              {
+                role: "Ecommerce Manager (Kanish)",
+                scope: "Orders management, marketing campaigns, creative task assignments, and team operations.",
+              },
+              {
+                role: "Order Processing (Sasi, Nithiya, Kumutha)",
+                scope: "Collective order processing bench, packing/dispatch progression, hold reasons, and WhatsApp inbox.",
+              },
+              {
+                role: "Creative Team (Sori Muthu, Sakthi)",
+                scope: "Assigned shoot/edit tasks, Content Studio, Instagram Auto DM studio, Attendance, and Team Chat.",
+              },
+            ].map((r) => (
+              <div key={r.role} className="px-5 py-4">
+                <div className="text-[14.5px] font-semibold text-ink">{r.role}</div>
+                <p className="mt-1 text-[13px] text-muted">{r.scope}</p>
+              </div>
+            ))}
+          </div>
+        </SurfaceCard>
+      )}
+
+      {tab === "branches" && (
+        <SurfaceCard padding="none">
+          <SectionHeader
+            title="K. Chinnadurai & Co. Branch Directory"
+            subtitle="Showroom & Online Storefront channels available across Marketing & Reports"
+          />
+          <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
+            {[
+              { name: "Main Flagship Showroom", note: "Sarees, bridal silks & wholesale desk" },
+              { name: "T. Nagar Silk Showroom", note: "Chennai showroom & bridal styling" },
+              { name: "Madurai Heritage", note: "Regional silk & traditional brassware" },
+              { name: "Online Shopify Store", note: "D2C web orders synced via Shopify Admin API" },
+            ].map((b) => (
+              <div key={b.name} className="rounded-[12px] border border-rule bg-canvas p-4">
+                <div className="text-[14.5px] font-semibold text-ink">{b.name}</div>
+                <p className="mt-1 text-[13px] text-muted">{b.note}</p>
+              </div>
+            ))}
+          </div>
+        </SurfaceCard>
+      )}
+
+      {tab === "general" && (
+      <>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <SurfaceCard padding="md">
           <form onSubmit={saveCompany} className="space-y-4">
@@ -190,6 +272,8 @@ export function GeneralSettingsView({
           ))}
         </div>
       </SurfaceCard>
+      </>
+      )}
     </PageTransition>
   );
 }

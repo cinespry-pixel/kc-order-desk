@@ -462,3 +462,69 @@ export interface MarketingOverviewMetrics {
   controls: MarketingGlobalControls;
   activity_feed: MarketingApiLog[];
 }
+
+export interface WhatsAppChatbotConfig {
+  id: string;
+  bot_name: string;
+  personality: string;
+  language_mode: "auto_detect" | "en" | "ta" | "hi" | "tanglish";
+  greeting: string;
+  business_instructions: string;
+  knowledge_collections: string[];
+  working_hours_enabled: boolean;
+  working_hours_start: string;
+  working_hours_end: string;
+  response_length: "concise" | "balanced" | "detailed";
+  handover_conditions: string[];
+  allowed_actions: string[];
+  restricted_topics: string[];
+  fallback_message: string;
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface WhatsAppPlaygroundResult {
+  ok: boolean;
+  reply: string;
+  detected_language: string;
+  handover_triggered: boolean;
+  handover_reason?: string;
+  knowledge_hits: Array<{ title: string; collection: string; snippet: string }>;
+  matched_products: Array<{ title: string; price_inr: number; available: boolean }>;
+  verified_order_match: { order_number: string; shipping_status: string } | null;
+  engine: string;
+  latency_ms: number;
+  error_message?: string;
+}
+
+export interface CustomerOpportunityItem {
+  id: string;
+  title: string;
+  category:
+    | "unanswered_enquiry"
+    | "bulk_lead"
+    | "abandoned_checkout"
+    | "repeat_collection"
+    | "product_demand";
+  priority: "urgent" | "high" | "medium";
+  verified_signal: string;
+  ai_recommendation: string;
+  is_ai_prediction: boolean;
+  count: number;
+  estimated_potential_inr: number;
+  action_label: string;
+  target_href: string;
+}
+
+export interface ChannelFeatureCapability {
+  id: string;
+  channel: MarketingChannel | "social";
+  feature: string;
+  state:
+    | "verified"
+    | "awaiting_credentials"
+    | "awaiting_approval"
+    | "requires_infrastructure"
+    | "unsupported";
+  note: string;
+}

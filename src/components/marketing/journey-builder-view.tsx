@@ -7,6 +7,7 @@ import {
   Play,
   Plus,
   Rocket,
+  Sparkles,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -104,7 +105,51 @@ export function JourneyBuilderView({
   const [simContactId, setSimContactId] = useState(contacts[0]?.id || "");
   const [busy, setBusy] = useState(false);
 
+  // AI Automation Creator state
+  const [aiGoal, setAiGoal] = useState(
+    "When someone comments PRICE on our Instagram reel, send the product link, ask their preferred size, and assign to our sales team."
+  );
+  const [aiNote, setAiNote] = useState<string | null>(null);
+
   const canEdit = userRole === "team_lead" || userRole === "ecommerce_manager";
+
+  async function generateFlowWithAi() {
+    if (!aiGoal.trim()) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/marketing/ai-architect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "automation", prompt: aiGoal.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to generate automation");
+      const draft = json.draft;
+      setSelectedFlowId(null);
+      setName(draft.name);
+      setTriggerType(draft.trigger_type);
+      setNodes(
+        (draft.nodes || []).map((n: { id: string; type: "trigger" | "condition" | "action"; label: string; config: Record<string, unknown>; x: number; y: number }) => ({
+          id: n.id,
+          category: n.type === "trigger" ? "trigger" : n.type === "condition" ? "logic" : "action",
+          type: n.type,
+          label: n.label,
+          x: n.x,
+          y: n.y,
+          config: n.config || {},
+        }))
+      );
+      setEdges(draft.edges || []);
+      setAiNote(`${json.rationale} (Engine: ${json.engine} — Review before publishing)`);
+      pushToast("Draft workflow loaded onto canvas for review", { variant: "success" });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "AI creator failed", {
+        variant: "error",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function loadFlowIntoCanvas(f: MarketingFlow) {
     setSelectedFlowId(f.id);
@@ -241,6 +286,38 @@ export function JourneyBuilderView({
           ) : null
         }
       />
+
+      {/* AI Automation Creator */}
+      <SurfaceCard padding="md" className="space-y-3">
+        <div>
+          <h2 className="text-[16px] font-semibold text-ink">AI Automation Creator</h2>
+          <p className="text-[13px] text-muted">
+            Describe any customer journey in natural language — generates an editable workflow draft requiring human approval before publishing.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            value={aiGoal}
+            onChange={(e) => setAiGoal(e.target.value)}
+            placeholder="Describe automation trigger, conditions & actions..."
+            className="h-10 flex-1 rounded-[10px] border border-rule-strong bg-canvas px-3 text-[14px] text-ink"
+          />
+          <Button
+            variant="primary"
+            size="md"
+            disabled={busy || !aiGoal.trim()}
+            onClick={generateFlowWithAi}
+          >
+            <Sparkles className="h-4 w-4" />
+            Draft Workflow with AI
+          </Button>
+        </div>
+        {aiNote && (
+          <p className="rounded-[10px] border border-emerald/25 bg-emerald-soft/60 px-3 py-2 text-[12.5px] text-ink">
+            {aiNote}
+          </p>
+        )}
+      </SurfaceCard>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Saved Journeys Sidebar */}
