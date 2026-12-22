@@ -10,6 +10,7 @@
  */
 
 export const INDIAPOST_SANDBOX_BASE_URL = "https://test.cept.gov.in/beextcustomer";
+export const INDIAPOST_PRODUCTION_BASE_URL = "https://app.indiapost.gov.in/beextcustomer";
 export const INDIAPOST_TRACKING_WEB_URL =
   "https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx";
 
@@ -285,15 +286,23 @@ export async function loginIndiaPost(
     success?: boolean;
     message?: string;
     errorCode?: string;
+    error?: { message?: string; details?: Array<{ msg?: string; path?: string }> };
     data?: Record<string, unknown>;
   };
 
   if (!res.ok || !payload.success || !payload.data?.access_token) {
-    throw new IndiaPostApiError(
-      payload.message || `India Post login failed (HTTP ${res.status})`,
-      res.status || 401,
-      { errorCode: payload.errorCode, details: payload }
-    );
+    const detailMsg = Array.isArray(payload.error?.details)
+      ? payload.error!.details.map((d) => d.msg).filter(Boolean).join("; ")
+      : "";
+    const msg =
+      detailMsg ||
+      payload.error?.message ||
+      payload.message ||
+      `India Post login failed (HTTP ${res.status})`;
+    throw new IndiaPostApiError(msg, res.status || 401, {
+      errorCode: payload.errorCode,
+      details: payload,
+    });
   }
 
   const tokens = buildTokenSet(payload.data);

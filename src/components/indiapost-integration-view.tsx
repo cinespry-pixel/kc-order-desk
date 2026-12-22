@@ -46,6 +46,7 @@ interface OrderOption {
 }
 
 const SANDBOX_URL = "https://test.cept.gov.in/beextcustomer";
+const PRODUCTION_URL = "https://app.indiapost.gov.in/beextcustomer";
 
 export function IndiaPostIntegrationView({
   initialConfig,
@@ -915,12 +916,12 @@ export function IndiaPostIntegrationView({
                 onChange={(e) => {
                   const val = e.target.value as "sandbox" | "production";
                   setEnvironment(val);
-                  if (val === "sandbox") setBaseUrl(SANDBOX_URL);
+                  setBaseUrl(val === "production" ? PRODUCTION_URL : SANDBOX_URL);
                 }}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-ink"
               >
+                <option value="production">Production (app.indiapost.gov.in)</option>
                 <option value="sandbox">Sandbox (test.cept.gov.in)</option>
-                <option value="production">Production</option>
               </select>
             </div>
             <div>
@@ -981,8 +982,8 @@ export function IndiaPostIntegrationView({
           </div>
 
           <div className="border-t border-slate-100 pt-5 space-y-4">
-            <h3 className="text-sm font-semibold text-slate-800">
-              Default Sender & Dispatch Office (K. Chinnadurai & Co.)
+            <h3 className="text-sm font-semibold text-ink">
+              Default Sender &amp; Dispatch Office (K. Chinnadurai &amp; Co.)
             </h3>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
@@ -1057,11 +1058,11 @@ export function IndiaPostIntegrationView({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">Default Service</label>
+                <label className="mb-1 block text-xs font-medium text-muted">Default Service</label>
                 <select
                   value={defaultArticleType}
                   onChange={(e) => setDefaultArticleType(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-ink"
                 >
                   <option value="SP_INLAND_PARCEL">Speed Post Parcel</option>
                   <option value="BUSINESS_PARCEL">Business Parcel</option>
@@ -1069,7 +1070,7 @@ export function IndiaPostIntegrationView({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">Mode</label>
+                <label className="mb-1 block text-xs font-medium text-muted">Mode</label>
                 <select
                   value={sender.pickup_or_dropoff}
                   onChange={(e) =>
@@ -1078,7 +1079,7 @@ export function IndiaPostIntegrationView({
                       pickup_or_dropoff: e.target.value as "DROPOFF" | "PICKUP",
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-ink"
                 >
                   <option value="DROPOFF">Drop-off</option>
                   <option value="PICKUP">Pickup</option>
