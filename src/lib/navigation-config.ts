@@ -267,6 +267,16 @@ export const SECONDARY_NAV_ITEMS: SecondaryNavItem[] = [
     keywords: ["shopify", "sync", "oauth", "webhook"],
   },
   {
+    label: "India Post Dispatch",
+    href: "/integrations/indiapost",
+    group: "Commerce & Dispatch",
+    workspace: "order_desk",
+    roles: ALL_MGMT,
+    iconName: "Truck",
+    iconTileClass: "bg-rose-50 text-[#ce0570]",
+    keywords: ["india post", "speed post", "parcel", "label", "tracking", "pincode", "tariff", "dispatch"],
+  },
+  {
     label: "WhatsApp Order Alerts",
     href: "/integrations/whatsapp",
     group: "Commerce & Dispatch",
