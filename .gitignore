@@ -21,6 +21,7 @@ test-results/
 .env.production.local
 data/indiapost-store.json
 data/kc-ops-store.json
+data/whatsapp-coexistence.json
 
 # Logs & OS
 *.log

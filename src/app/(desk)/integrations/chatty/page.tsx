@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { getCurrentSession } from "@/lib/data-repository";
+import { WhatsAppCoexistenceCard } from "@/components/whatsapp-coexistence-card";
 
 export const dynamic = "force-dynamic";
 
@@ -132,6 +133,9 @@ export default async function ChattyWorkspacePage() {
           <p className="text-[11px] text-subtle">Shared media, PDF shipping labels &amp; manifests</p>
         </div>
       </div>
+
+      {/* WhatsApp Coexistence Connection */}
+      <WhatsAppCoexistenceCard />
 
       {/* Chatty Modules Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
