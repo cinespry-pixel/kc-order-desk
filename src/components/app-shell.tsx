@@ -310,9 +310,9 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen bg-canvas text-ink">
-      {/* Desktop Collapsible Sidebar */}
+      {/* Desktop Fixed Full-Height Sidebar */}
       <aside
-        className={`hidden shrink-0 border-r border-rule bg-surface lg:sticky lg:top-0 lg:block lg:h-screen transition-[width] duration-150 ${
+        className={`hidden shrink-0 border-r border-rule bg-surface lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:block lg:h-screen transition-[width] duration-150 ${
           collapsed ? "lg:w-16" : "lg:w-60"
         }`}
       >
@@ -333,7 +333,11 @@ export function AppShell({
       )}
 
       {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div
+        className={`flex min-w-0 flex-1 flex-col transition-[padding] duration-150 ${
+          collapsed ? "lg:pl-16" : "lg:pl-60"
+        }`}
+      >
         {/* Sticky Top Header */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-rule bg-surface px-4 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">

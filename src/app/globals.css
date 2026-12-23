@@ -106,7 +106,7 @@ body {
   color: var(--text-ink);
   font-size: 0.9375rem;
   line-height: 1.55;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
