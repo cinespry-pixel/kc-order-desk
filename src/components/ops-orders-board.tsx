@@ -154,26 +154,23 @@ export function OpsOrdersBoard({
   }, [loadOrders]);
 
   async function openOrder(row: OpsOrderRow) {
+    // Viewing an order NEVER acquires a processing lock (supports read-only MD & browsing).
     setSelected(row);
-    setLockMessage(null);
+    setLockMessage(
+      row.lock && row.lock.staff_id !== currentUserId
+        ? `Currently being processed by ${row.lock.staff_name}.`
+        : null
+    );
     setDrawerLogs([]);
     setNoteInput("");
-
-    // Acquire temporary processing lock
-    const lockRes = await fetch(`/api/ops/orders/${row.id}/lock`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ platform: "kc_workspace" }),
-    });
-    if (lockRes.status === 423) {
-      const data = await lockRes.json().catch(() => ({}));
-      setLockMessage(data.error || "Currently being processed by another staff member.");
-    }
 
     const detailRes = await fetch(`/api/ops/orders/${row.id}`, { cache: "no-store" });
     if (detailRes.ok) {
       const d = await detailRes.json();
       setDrawerLogs(d.logs || []);
+      if (d.lock && d.lock.staff_id !== currentUserId) {
+        setLockMessage(`Currently being processed by ${d.lock.staff_name}.`);
+      }
     }
   }
 

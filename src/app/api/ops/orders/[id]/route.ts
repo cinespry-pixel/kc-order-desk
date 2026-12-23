@@ -52,8 +52,8 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  // Managing Director is strictly read-only — enforce server-side
   const auth = await requireApiSession([
-    "managing_director",
     "team_lead",
     "ecommerce_manager",
     "staff",

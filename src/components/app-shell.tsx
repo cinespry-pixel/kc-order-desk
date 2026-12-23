@@ -103,9 +103,17 @@ export function AppShell({
   const [globalSearch, setGlobalSearch] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const visibleItems = SECONDARY_NAV_ITEMS.filter((item) =>
-    item.roles.includes(user.role_id)
-  );
+  const STAFF_ONLY_HREFS = new Set([
+    "/",
+    "/process",
+    "/orders/attention",
+    "/shipments/dispatch-station",
+    "/my-activity",
+  ]);
+  const visibleItems =
+    user.role_id === "staff"
+      ? SECONDARY_NAV_ITEMS.filter((item) => STAFF_ONLY_HREFS.has(item.href))
+      : SECONDARY_NAV_ITEMS.filter((item) => item.roles.includes(user.role_id));
 
   const activeItem =
     visibleItems.find((item) => {

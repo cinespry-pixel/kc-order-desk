@@ -88,54 +88,10 @@ export function evaluateEscalationRules(params: {
           summary: `${rule.label}: Order ${order.shopify_order_number} pending ${Math.floor(hrs)}h`,
         });
       }
-    } else if (rule.trigger_type === "stale_staff_update") {
-      for (const order of activeOpenOrders) {
-        if (!order.assigned_staff_id) continue;
-        if (rule.exclude_on_hold && order.internal_status === "on_hold") continue;
-        const staleHrs = getHoursElapsed(order.last_status_updated_at, now);
-        if (staleHrs < rule.threshold_hours) continue;
-        if (hasRecentTrigger(rule.id, order.id, order.assigned_staff_id, rule.cooldown_hours)) {
-          continue;
-        }
-        const bucketSlot = Math.floor(now.getTime() / (Math.max(1, rule.cooldown_hours) * 3600000));
-        candidates.push({
-          idempotency_key: `${rule.rule_key}:${order.id}:${bucketSlot}`,
-          rule_id: rule.id,
-          rule_label: rule.label,
-          order_id: order.id,
-          order_number: order.shopify_order_number,
-          staff_id: order.assigned_staff_id,
-          notified_roles: rule.notify_roles,
-          summary: `No status update for ${Math.floor(staleHrs)}h on ${order.shopify_order_number}`,
-        });
-      }
-    } else if (rule.trigger_type === "target_missed") {
-      for (const sm of params.staff) {
-        const completedToday = params.orders.filter(
-          (o) =>
-            !o.is_cancelled &&
-            o.assigned_staff_id === sm.id &&
-            o.internal_status === "completed" &&
-            o.completed_at &&
-            getIstBusinessDate(o.completed_at) === todayIst
-        ).length;
-        const openAssigned = activeOpenOrders.filter(
-          (o) => o.assigned_staff_id === sm.id
-        ).length;
-        if (openAssigned > 0 && completedToday < sm.daily_target) {
-          if (hasRecentTrigger(rule.id, null, sm.id, rule.cooldown_hours)) continue;
-          candidates.push({
-            idempotency_key: `${rule.rule_key}:${sm.id}:${todayIst}`,
-            rule_id: rule.id,
-            rule_label: rule.label,
-            order_id: null,
-            order_number: null,
-            staff_id: sm.id,
-            notified_roles: rule.notify_roles,
-            summary: `${sm.profile?.full_name || sm.staff_code} completed ${completedToday}/${sm.daily_target} target with ${openAssigned} remaining`,
-          });
-        }
-      }
+    } else if (rule.trigger_type === "stale_staff_update" || rule.trigger_type === "target_missed") {
+      // Deprecated: order assignment & workload allocation are intentionally removed.
+      // Any authorized staff member can process any eligible order.
+      continue;
     } else if (rule.trigger_type === "daily_completed") {
       if (activeOpenOrders.length === 0 && params.orders.length > 0) {
         if (!hasRecentTrigger(rule.id, null, null, rule.cooldown_hours)) {

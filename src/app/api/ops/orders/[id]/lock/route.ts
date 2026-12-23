@@ -6,8 +6,8 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  // Managing Director is strictly read-only — cannot acquire processing locks
   const auth = await requireApiSession([
-    "managing_director",
     "team_lead",
     "ecommerce_manager",
     "staff",
@@ -41,7 +41,6 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireApiSession([
-    "managing_director",
     "team_lead",
     "ecommerce_manager",
     "staff",

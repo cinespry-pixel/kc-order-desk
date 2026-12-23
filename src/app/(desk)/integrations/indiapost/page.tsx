@@ -5,13 +5,14 @@ import {
   getMaskedIndiaPostConfig,
   listIndiaPostShipments,
 } from "@/lib/integrations/indiapost-store";
+import { prepareShipmentDraft } from "@/lib/shipment-prep";
 
 export const dynamic = "force-dynamic";
 
 export default async function IndiaPostIntegrationPage() {
   const session = await getCurrentSession();
   if (!session) redirect("/login");
-  if (session.user.role_id === "staff") redirect("/workspace");
+  if (session.user.role_id === "staff") redirect("/process");
 
   const config = getMaskedIndiaPostConfig();
   const shipments = listIndiaPostShipments();
@@ -27,25 +28,31 @@ export default async function IndiaPostIntegrationPage() {
     address: string;
     total_amount: number;
     payment_status: string;
+    cod_amount: number | null;
+    cod_needs_confirmation: boolean;
   }> = [];
 
   try {
-    const res = await listOrdersForSession(session, {
+    const orders = await listOrdersForSession(session, {
       fulfillmentStatus: "unfulfilled",
     });
-    const list = (Array.isArray(res) ? res : (res as { orders?: unknown[] }).orders || []).slice(0, 50);
-    unfulfilledOrders = (list as Array<Record<string, unknown>>).map((o) => ({
-      id: String(o.id || ""),
-      order_number: String(o.shopify_order_number || o.order_number || o.id || ""),
-      customer_name: String(o.customer_name || ""),
-      customer_phone: String(o.customer_phone || ""),
-      city: String(o.shipping_city || ""),
-      state: String(o.shipping_province || o.shipping_state || ""),
-      pincode: String(o.shipping_zip || o.shipping_pincode || ""),
-      address: String(o.shipping_address_summary || o.shipping_address || ""),
-      total_amount: Number(o.total_amount || 0),
-      payment_status: String(o.shopify_payment_status || o.payment_status || ""),
-    }));
+    unfulfilledOrders = orders.slice(0, 100).map((o) => {
+      const draft = prepareShipmentDraft(o);
+      return {
+        id: o.id,
+        order_number: o.shopify_order_number || o.id,
+        customer_name: draft.recipient_name,
+        customer_phone: draft.recipient_phone || "",
+        city: draft.city,
+        state: draft.state,
+        pincode: draft.pincode,
+        address: [draft.address_line_1, draft.address_line_2].filter(Boolean).join(", "),
+        total_amount: Number(o.total_amount || 0),
+        payment_status: o.shopify_payment_status,
+        cod_amount: draft.cod_amount,
+        cod_needs_confirmation: draft.cod_needs_confirmation,
+      };
+    });
   } catch {
     unfulfilledOrders = [];
   }

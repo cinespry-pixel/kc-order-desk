@@ -21,10 +21,11 @@ import {
 } from "@/lib/ops-store";
 
 export async function POST(request: Request) {
+  // Managing Director is strictly read-only — cannot book shipments
   const auth = await requireApiSession([
     "team_lead",
     "ecommerce_manager",
-    "managing_director",
+    "staff",
   ]);
   if (!auth.ok) return auth.response;
 
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
         order_id?: string;
         order_number?: string;
         auto_fulfill_shopify?: boolean;
+        confirm_dispatch_now?: boolean;
+        weight_confirmed?: boolean;
         idempotency_key?: string;
         platform?: "kc_workspace" | "shopify_admin";
       })
@@ -128,7 +131,8 @@ export async function POST(request: Request) {
       });
     }
 
-    if (body.auto_fulfill_shopify && body.order_id) {
+    if (body.confirm_dispatch_now && body.order_id) {
+      // ONLY fulfill Shopify when physical dispatch/handover is explicitly confirmed!
       try {
         await confirmAndFulfillShopifyOrder(auth.session, body.order_id, {
           tracking_company: "India Post",
