@@ -45,6 +45,10 @@ interface OpsOrderRow {
   customer_name: string;
   customer_phone: string | null;
   total_amount: number;
+  paid_amount?: number;
+  outstanding_amount?: number;
+  payment_gateway_names?: string[];
+  breeze_order_id?: string | null;
   shopify_payment_status: string;
   shopify_fulfillment_status: string;
   processing_status: OpsProcessingStatus;
@@ -498,7 +502,14 @@ export function OpsOrdersBoard({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right font-semibold tabular-nums text-ink">
-                        {formatInr(o.total_amount)}
+                        <div>{formatInr(o.total_amount)}</div>
+                        {o.shopify_payment_status === "partially_paid" &&
+                          typeof o.outstanding_amount === "number" &&
+                          o.outstanding_amount > 0 && (
+                            <div className="text-[10.5px] font-semibold text-amber-700">
+                              COD {formatInr(o.outstanding_amount)}
+                            </div>
+                          )}
                       </td>
                       <td className="px-4 py-3 font-mono text-[11px] text-muted">
                         {o.tracking_number || "—"}
@@ -533,7 +544,10 @@ export function OpsOrdersBoard({
                 </div>
                 <p className="text-xs text-subtle">
                   {selected.customer_name} · {formatInr(selected.total_amount)} ·{" "}
-                  {selected.shopify_payment_status}
+                  {selected.shopify_payment_status === "partially_paid" &&
+                  typeof selected.outstanding_amount === "number"
+                    ? `Paid ${formatInr(selected.paid_amount ?? selected.total_amount - selected.outstanding_amount)} · Collect COD ${formatInr(selected.outstanding_amount)}`
+                    : selected.shopify_payment_status}
                 </p>
               </div>
               <button

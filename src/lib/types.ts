@@ -108,6 +108,12 @@ export interface Order {
   tracking_number: string | null;
   tracking_company: string | null;
   tracking_url: string | null;
+  paid_amount?: number;
+  outstanding_amount?: number;
+  payment_gateway_names?: string[];
+  breeze_order_id?: string | null;
+  partial_payment_method?: string | null;
+  pg_transaction_id?: string | null;
   currency: string;
   total_amount: number;
   shopify_payment_status: ShopifyPaymentStatus;
@@ -325,7 +331,13 @@ export interface ApplicationSettings {
     company_name: string;
     desk_name: string;
     timezone: string;
-    currency: string;
+    paid_amount?: number;
+  outstanding_amount?: number;
+  payment_gateway_names?: string[];
+  breeze_order_id?: string | null;
+  partial_payment_method?: string | null;
+  pg_transaction_id?: string | null;
+  currency: string;
   };
   working_calendar: {
     working_days: number[];
@@ -371,6 +383,12 @@ export interface StaffPerformanceRow {
 
 export interface DashboardMetrics {
   business_date_ist: string;
+  paid_amount?: number;
+  outstanding_amount?: number;
+  payment_gateway_names?: string[];
+  breeze_order_id?: string | null;
+  partial_payment_method?: string | null;
+  pg_transaction_id?: string | null;
   currency: string;
   total_orders: number;
   active_orders: number;
@@ -577,6 +595,12 @@ export interface StorefrontProduct {
   product_type: string;
   tags: string[];
   image_url: string | null;
+  paid_amount?: number;
+  outstanding_amount?: number;
+  payment_gateway_names?: string[];
+  breeze_order_id?: string | null;
+  partial_payment_method?: string | null;
+  pg_transaction_id?: string | null;
   currency: string;
   price_min: number;
   available_for_sale: boolean;
@@ -628,6 +652,12 @@ export interface CustomerAppConfig {
 export interface CustomerOrderStatusView {
   order_number: string;
   created_at: string;
+  paid_amount?: number;
+  outstanding_amount?: number;
+  payment_gateway_names?: string[];
+  breeze_order_id?: string | null;
+  partial_payment_method?: string | null;
+  pg_transaction_id?: string | null;
   currency: string;
   total_amount: number;
   payment_status: ShopifyPaymentStatus;

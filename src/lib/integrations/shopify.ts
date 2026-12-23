@@ -258,11 +258,29 @@ const ORDERS_GRAPHQL_QUERY = `
           displayFinancialStatus
           displayFulfillmentStatus
           phone
+          tags
+          paymentGatewayNames
           totalPriceSet {
             shopMoney {
               amount
               currencyCode
             }
+          }
+          totalReceivedSet {
+            shopMoney {
+              amount
+              currencyCode
+            }
+          }
+          totalOutstandingSet {
+            shopMoney {
+              amount
+              currencyCode
+            }
+          }
+          customAttributes {
+            key
+            value
           }
           customer {
             firstName
@@ -448,7 +466,12 @@ interface ShopifyOrderNode {
   displayFinancialStatus: string;
   displayFulfillmentStatus: string;
   phone?: string | null;
+  tags?: string[];
+  paymentGatewayNames?: string[];
   totalPriceSet?: { shopMoney?: { amount?: string; currencyCode?: string } };
+  totalReceivedSet?: { shopMoney?: { amount?: string; currencyCode?: string } };
+  totalOutstandingSet?: { shopMoney?: { amount?: string; currencyCode?: string } };
+  customAttributes?: Array<{ key: string; value?: string | null }>;
   customer?: {
     firstName?: string | null;
     lastName?: string | null;
@@ -508,6 +531,17 @@ export function normalizeShopifyGraphqlOrder(
     node.customer?.phone ||
     null;
 
+  const attrs = node.customAttributes || [];
+  const attrVal = (key: string) =>
+    attrs.find((a) => a.key.toLowerCase() === key.toLowerCase())?.value || null;
+  const totalAmt = Number(node.totalPriceSet?.shopMoney?.amount || 0);
+  const receivedAmt = node.totalReceivedSet?.shopMoney?.amount != null
+    ? Number(node.totalReceivedSet.shopMoney.amount)
+    : undefined;
+  const outstandingAmt = node.totalOutstandingSet?.shopMoney?.amount != null
+    ? Number(node.totalOutstandingSet.shopMoney.amount)
+    : undefined;
+
   const items: OrderItem[] = (node.lineItems?.edges || []).map(({ node: li }) => ({
     id: crypto.randomUUID(),
     order_id: "",
@@ -543,7 +577,14 @@ export function normalizeShopifyGraphqlOrder(
     tracking_company: tracking?.company || null,
     tracking_url: tracking?.url || null,
     currency: node.totalPriceSet?.shopMoney?.currencyCode || node.currencyCode || "INR",
-    total_amount: Number(node.totalPriceSet?.shopMoney?.amount || 0),
+    total_amount: totalAmt,
+    ...(receivedAmt !== undefined ? { paid_amount: receivedAmt } : {}),
+    ...(outstandingAmt !== undefined ? { outstanding_amount: outstandingAmt } : {}),
+    ...(node.paymentGatewayNames ? { payment_gateway_names: node.paymentGatewayNames } : {}),
+    ...(node.tags ? { tags: node.tags } : {}),
+    ...(attrVal("Breeze Order Id") ? { breeze_order_id: attrVal("Breeze Order Id") } : {}),
+    ...(attrVal("PG Transaction Id") ? { pg_transaction_id: attrVal("PG Transaction Id") } : {}),
+    ...(attrVal("Partial Payment Method") ? { partial_payment_method: attrVal("Partial Payment Method") } : {}),
     shopify_payment_status: mapShopifyPaymentStatus(node.displayFinancialStatus),
     shopify_fulfillment_status: mapShopifyFulfillmentStatus(node.displayFulfillmentStatus),
     is_cancelled: Boolean(node.cancelledAt),

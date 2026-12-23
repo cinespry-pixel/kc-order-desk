@@ -114,10 +114,19 @@ export function prepareShipmentDraft(
   if (/fall\s*&?\s*pico|fall\s*pico/i.test(textBlob)) customizationTags.push("Fall & Pico");
   const hasCustomization = customizationTags.length > 0;
 
-  // Authoritative payment & COD classification
+  // Authoritative payment & COD classification (supports Breeze, Juspay, Seper Money, Carty & native COD)
   const payStatus = String(order.shopify_payment_status || "").toLowerCase();
+  const gateways = Array.isArray((order as unknown as { payment_gateway_names?: string[] }).payment_gateway_names)
+    ? (order as unknown as { payment_gateway_names: string[] }).payment_gateway_names
+    : [];
+  const gatewayBlob = gateways.join(" ").toLowerCase();
   const tagsLower = textBlob.toLowerCase();
+  const hasBreezePartialCod =
+    /\bcod\b|cash on delivery/i.test(gatewayBlob) ||
+    /\bbreeze\b|\bpartial\s*cod\b|\bpartially_paid\b|\bjuspay\b|\bseper\b|\bcarty\b/i.test(tagsLower) ||
+    Boolean((order as unknown as { breeze_order_id?: string | null }).breeze_order_id);
   const isExplicitCod =
+    hasBreezePartialCod ||
     /\bcod\b|cash on delivery|partial cod/i.test(tagsLower) ||
     String(order.shipping_method || "").toLowerCase().includes("cod");
 
@@ -128,8 +137,15 @@ export function prepareShipmentDraft(
   let codNeedsConfirmation = false;
 
   const totalAmount = Number(order.total_amount || 0);
+  const rawPaid = (order as unknown as { paid_amount?: number | null }).paid_amount;
   const rawOutstanding = (order as unknown as { outstanding_amount?: number | null })
     .outstanding_amount;
+  const derivedOutstanding =
+    typeof rawOutstanding === "number" && Number.isFinite(rawOutstanding)
+      ? rawOutstanding
+      : typeof rawPaid === "number" && Number.isFinite(rawPaid) && totalAmount > 0
+      ? Math.max(0, Number((totalAmount - rawPaid).toFixed(2)))
+      : null;
 
   if (payStatus === "paid") {
     paymentClassification = "prepaid_paid";
@@ -148,11 +164,11 @@ export function prepareShipmentDraft(
       codAmount = options.confirmedCodAmount;
       outstandingAmount = options.confirmedCodAmount;
       codNeedsConfirmation = false;
-    } else if (isExplicitCod && typeof rawOutstanding === "number" && rawOutstanding > 0) {
+    } else if (isExplicitCod && typeof derivedOutstanding === "number" && derivedOutstanding > 0) {
       paymentClassification = "approved_partial_cod";
       codEligible = true;
-      codAmount = rawOutstanding;
-      outstandingAmount = rawOutstanding;
+      codAmount = derivedOutstanding;
+      outstandingAmount = derivedOutstanding;
       codNeedsConfirmation = false;
     } else if (isExplicitCod) {
       // Partial COD detected, but exact balance missing — NEVER default to 0!
@@ -166,7 +182,7 @@ export function prepareShipmentDraft(
       paymentClassification = "pending_online_payment";
       codEligible = false;
       codAmount = null;
-      outstandingAmount = typeof rawOutstanding === "number" ? rawOutstanding : null;
+      outstandingAmount = derivedOutstanding;
       codNeedsConfirmation = true;
     }
   } else if (payStatus === "pending" || payStatus === "authorized") {
