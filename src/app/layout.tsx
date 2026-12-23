@@ -12,20 +12,18 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { ToastProvider } from "@/components/toast-provider";
 
 export const metadata: Metadata = {
-  title: "KC Workspace by Siva Keerthivasan — K. Chinnadurai & Co.",
+  title: "KC Order Desk — K. Chinnadurai & Co.",
   description:
-    "Modern ecommerce operations, creative studio, team chat, Shopify sync, and enterprise marketing OS by Siva Keerthivasan & KC IT Team.",
+    "Focused Shopify order management and India Post dispatch desk for K. Chinnadurai & Co.",
 };
 
 const themeInitScript = `
 (function() {
   try {
-    var pref = localStorage.getItem('kc_theme') || 'system';
-    var isDark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.classList.toggle('dark', isDark);
-    var dp = JSON.parse(localStorage.getItem('kc_display_prefs_v3') || '{}');
-    document.documentElement.dataset.density = dp.density || 'comfortable';
-    document.documentElement.style.setProperty('--kc-font-scale', String(dp.fontScale || 1));
+    localStorage.setItem('kc_theme', 'light');
+    document.documentElement.classList.remove('dark');
+    document.documentElement.dataset.density = 'comfortable';
+    document.documentElement.style.setProperty('--kc-font-scale', '1');
   } catch (e) {}
 })();
 `;

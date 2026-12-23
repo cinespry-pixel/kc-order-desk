@@ -16,30 +16,26 @@ const ThemeContext = createContext<ThemeContextValue>({
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemePreference>("system");
+  const [theme, setThemeState] = useState<ThemePreference>("light");
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
-    const stored = (localStorage.getItem("kc_theme") as ThemePreference | null) || "system";
-    setThemeState(stored);
+    document.documentElement.classList.remove("dark");
+    setResolvedTheme("light");
+    try {
+      localStorage.setItem("kc_theme", "light");
+    } catch {
+      // ignore
+    }
   }, []);
 
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const dark = theme === "dark" || (theme === "system" && mq.matches);
-      document.documentElement.classList.toggle("dark", dark);
-      setResolvedTheme(dark ? "dark" : "light");
-    };
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, [theme]);
-
-  const setTheme = (next: ThemePreference) => {
-    setThemeState(next);
+  const setTheme = (_next: ThemePreference) => {
+    void _next;
+    setThemeState("light");
+    setResolvedTheme("light");
+    document.documentElement.classList.remove("dark");
     try {
-      localStorage.setItem("kc_theme", next);
+      localStorage.setItem("kc_theme", "light");
     } catch {
       // ignore
     }

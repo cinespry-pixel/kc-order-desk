@@ -382,11 +382,27 @@ async function indiaPostFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(url, {
-    ...init,
-    headers,
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers,
+      cache: "no-store",
+    });
+  } catch (err) {
+    if (retryOn401) {
+      // Transient ECONNRESET/TLS reset on India Post sandbox gateway — retry once
+      await new Promise((r) => setTimeout(r, 350));
+      return indiaPostFetch<T>(config, path, init, false);
+    }
+    const causeCode = (err as { cause?: { code?: string } })?.cause?.code;
+    throw new IndiaPostApiError(
+      `Connection to India Post failed${causeCode ? ` (${causeCode})` : ""}: ${
+        err instanceof Error ? err.message : "Network error"
+      }`,
+      502
+    );
+  }
 
   if (res.status === 401 && retryOn401) {
     clearIndiaPostTokenCache(config);
@@ -416,7 +432,7 @@ async function indiaPostFetch<T>(
   return json as T;
 }
 
-/** GET /v1/pincode-search */
+/** GET /v1/pincode-search (with automatic fallback to official postalpincode.in directory) */
 export async function searchIndiaPostPincode(
   config: IndiaPostConfig,
   pincode: string,
@@ -426,6 +442,7 @@ export async function searchIndiaPostPincode(
   data: IndiaPostPincodeOffice[];
   returned_records_count?: number;
   message?: string;
+  source?: "indiapost_api" | "postalpincode_fallback";
 }> {
   const cleanPin = pincode.replace(/\D/g, "").slice(0, 6);
   if (cleanPin.length !== 6) {
@@ -435,9 +452,67 @@ export async function searchIndiaPostPincode(
   if (options?.limit) qs.set("limit", String(options.limit));
   if (options?.officeType) qs.set("office-type", options.officeType);
 
-  return indiaPostFetch(config, `/v1/pincode-search?${qs.toString()}`, {
-    method: "GET",
+  try {
+    const res = await indiaPostFetch<{
+      success: boolean;
+      data: IndiaPostPincodeOffice[];
+      returned_records_count?: number;
+      message?: string;
+    }>(config, `/v1/pincode-search?${qs.toString()}`, {
+      method: "GET",
+    });
+    if (Array.isArray(res.data) && res.data.length > 0) {
+      return { ...res, source: "indiapost_api" };
+    }
+  } catch {
+    // Fall back to public India Post PIN directory below
+  }
+
+  const fbRes = await fetch(`https://api.postalpincode.in/pincode/${cleanPin}`, {
+    cache: "no-store",
   });
+  const fbJson = (await fbRes.json().catch(() => [])) as Array<{
+    Status?: string;
+    Message?: string;
+    PostOffice?: Array<{
+      Name?: string;
+      BranchType?: string;
+      DeliveryStatus?: string;
+      Circle?: string;
+      District?: string;
+      Division?: string;
+      Region?: string;
+      State?: string;
+      Pincode?: string;
+    }>;
+  }>;
+  const first = fbJson[0];
+  if (!first || first.Status !== "Success" || !Array.isArray(first.PostOffice)) {
+    throw new IndiaPostApiError(
+      first?.Message || `No Post Office found for PIN ${cleanPin}.`,
+      404
+    );
+  }
+
+  const mapped: IndiaPostPincodeOffice[] = first.PostOffice.map((po) => ({
+    office_name: po.Name,
+    office_type: po.BranchType,
+    delivery: po.DeliveryStatus,
+    circle: po.Circle,
+    district: po.District,
+    city: po.District,
+    division: po.Division,
+    state: po.State,
+    pincode: po.Pincode || cleanPin,
+  }));
+
+  return {
+    success: true,
+    data: mapped,
+    returned_records_count: mapped.length,
+    message: `${first.Message} (via public India Post PIN directory)`,
+    source: "postalpincode_fallback",
+  };
 }
 
 /** GET /v1/speed-post/tariffs */
