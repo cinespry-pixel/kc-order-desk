@@ -254,7 +254,7 @@ export const SECONDARY_NAV_ITEMS: SecondaryNavItem[] = [
     iconTileClass: "text-rose-600",
   },
   {
-    label: "Chatty Overview",
+    label: "KC AI Automation",
     href: "/integrations/chatty",
     group: "WhatsApp Automation",
     workspace: "order_desk",

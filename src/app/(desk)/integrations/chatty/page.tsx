@@ -77,13 +77,13 @@ export default async function ChattyWorkspacePage() {
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-[#F80088]">
             <Sparkles className="h-3.5 w-3.5" />
-            Chatty by PersonaliAI · K. Chinnadurai &amp; Co.
+            KC AI Automation · K. Chinnadurai &amp; Co.
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-ink">
-            WhatsApp &amp; Omnichannel AI Automation
+            KC AI Automation — WhatsApp &amp; Omnichannel
           </h2>
           <p className="text-sm text-subtle">
-            Autonomous Gemini AI agent for customer questions, order tracking, lead capture &amp; human takeover — no legacy Meta API clutter.
+            Primary Gemini-powered WhatsApp automation platform for customer questions, order tracking, lead capture &amp; human takeover.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -93,7 +93,7 @@ export default async function ChattyWorkspacePage() {
             rel="noreferrer"
             className="inline-flex items-center gap-2 rounded-xl bg-[#F80088] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#d80076] transition"
           >
-            Open Full Chatty App <ExternalLink className="h-4 w-4" />
+            Open KC AI Automation <ExternalLink className="h-4 w-4" />
           </a>
         </div>
       </div>
