@@ -69,7 +69,14 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Users,
 };
 
-const GROUP_ORDER = ["Overview", "Orders", "Shipments", "Reports", "Administration"];
+const GROUP_ORDER = [
+  "Overview",
+  "Orders",
+  "Shipments",
+  "WhatsApp Automation",
+  "Reports",
+  "Administration",
+];
 
 function roleLabel(role: string): string {
   switch (role) {
