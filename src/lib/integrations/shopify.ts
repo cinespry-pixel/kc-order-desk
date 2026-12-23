@@ -257,6 +257,7 @@ const ORDERS_GRAPHQL_QUERY = `
           currencyCode
           displayFinancialStatus
           displayFulfillmentStatus
+          phone
           totalPriceSet {
             shopMoney {
               amount
@@ -268,14 +269,22 @@ const ORDERS_GRAPHQL_QUERY = `
             lastName
             email
             phone
+            defaultAddress {
+              phone
+            }
           }
           shippingAddress {
+            name
             address1
             address2
             city
             province
             zip
             country
+            phone
+          }
+          billingAddress {
+            phone
           }
           shippingLine {
             title
@@ -438,20 +447,27 @@ interface ShopifyOrderNode {
   currencyCode: string;
   displayFinancialStatus: string;
   displayFulfillmentStatus: string;
+  phone?: string | null;
   totalPriceSet?: { shopMoney?: { amount?: string; currencyCode?: string } };
   customer?: {
     firstName?: string | null;
     lastName?: string | null;
     email?: string | null;
     phone?: string | null;
+    defaultAddress?: { phone?: string | null } | null;
   } | null;
   shippingAddress?: {
+    name?: string | null;
     address1?: string | null;
     address2?: string | null;
     city?: string | null;
     province?: string | null;
     zip?: string | null;
     country?: string | null;
+    phone?: string | null;
+  } | null;
+  billingAddress?: {
+    phone?: string | null;
   } | null;
   shippingLine?: { title?: string | null } | null;
   fulfillments?: Array<{
@@ -481,8 +497,16 @@ export function normalizeShopifyGraphqlOrder(
   const dueDate = new Date(new Date(createdIso).getTime() + 24 * 60 * 60 * 1000).toISOString();
   const tracking = node.fulfillments?.[0]?.trackingInfo?.[0];
   const customerName =
+    node.shippingAddress?.name?.trim() ||
     [node.customer?.firstName, node.customer?.lastName].filter(Boolean).join(" ").trim() ||
     "Walk-in / Guest Customer";
+  const resolvedPhone =
+    node.shippingAddress?.phone ||
+    node.phone ||
+    node.billingAddress?.phone ||
+    node.customer?.defaultAddress?.phone ||
+    node.customer?.phone ||
+    null;
 
   const items: OrderItem[] = (node.lineItems?.edges || []).map(({ node: li }) => ({
     id: crypto.randomUUID(),
@@ -505,7 +529,7 @@ export function normalizeShopifyGraphqlOrder(
     business_date: getIstBusinessDate(createdIso),
     customer_name: customerName,
     customer_email: node.customer?.email || null,
-    customer_phone: node.customer?.phone || null,
+    customer_phone: resolvedPhone,
     shipping_address: {
       address1: node.shippingAddress?.address1 || undefined,
       address2: node.shippingAddress?.address2 || undefined,

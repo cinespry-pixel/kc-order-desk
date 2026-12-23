@@ -463,6 +463,9 @@ export function OpsOrdersBoard({
                       <td className="px-4 py-3">
                         <div className="font-medium text-ink">{o.customer_name}</div>
                         <div className="text-[11px] text-subtle">
+                          {o.customer_phone ? (
+                            <span className="font-mono text-muted">{o.customer_phone} · </span>
+                          ) : null}
                           {o.shipping_address?.city || "—"} {o.shipping_address?.zip || ""}
                         </div>
                       </td>
@@ -635,7 +638,7 @@ export function OpsOrdersBoard({
                   Phone: {selected.customer_phone || "—"}
                 </div>
                 <Link
-                  href="/integrations/indiapost"
+                  href={`/integrations/indiapost?orderId=${encodeURIComponent(selected.id)}`}
                   className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-rule bg-panel px-3 py-1.5 text-xs font-semibold text-ink hover:border-[#F80088]"
                 >
                   <Truck className="h-3.5 w-3.5 text-[#F80088]" />

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Calculator,
   CheckCircle2,
@@ -41,8 +41,11 @@ interface OrderOption {
   state: string;
   pincode: string;
   address: string;
+  address2?: string;
   total_amount: number;
   payment_status: string;
+  cod_amount?: number | null;
+  cod_needs_confirmation?: boolean;
 }
 
 const SANDBOX_URL = "https://test.cept.gov.in/beextcustomer";
@@ -53,14 +56,20 @@ export function IndiaPostIntegrationView({
   initialShipments,
   unfulfilledOrders,
   userRole,
+  initialOrderId = "",
+  initialTab,
 }: {
   initialConfig: MaskedIndiaPostConfig;
   initialShipments: Omit<IndiaPostShipmentRecord, "label_base64">[];
   unfulfilledOrders: OrderOption[];
   userRole: UserRole;
+  initialOrderId?: string;
+  initialTab?: TabId;
 }) {
   const { pushToast } = useToast();
-  const [tab, setTab] = useState<TabId>(initialConfig.is_configured ? "book" : "config");
+  const [tab, setTab] = useState<TabId>(
+    initialTab || (initialOrderId ? "book" : initialConfig.is_configured ? "book" : "config")
+  );
   const [config, setConfig] = useState(initialConfig);
   const [shipments, setShipments] = useState(initialShipments);
 
@@ -138,28 +147,47 @@ export function IndiaPostIntegrationView({
 
   const canManage = userRole !== "staff";
 
-  function handleSelectOrder(orderId: string) {
+  function handleSelectOrder(orderId: string, silent = false) {
     setSelectedOrderId(orderId);
     const o = unfulfilledOrders.find((x) => x.id === orderId);
     if (!o) return;
     setOrderNumber(o.order_number);
     setReceiverName(o.customer_name);
-    setReceiverMobile(o.customer_phone.replace(/\D/g, "").slice(-10));
+    setReceiverMobile((o.customer_phone || "").replace(/\D/g, "").slice(-10));
     setReceiverAdd1(o.address || "");
-    setReceiverAdd2("");
-    setReceiverCity(o.city);
-    setReceiverState(o.state);
-    setReceiverPincode(o.pincode.replace(/\D/g, "").slice(0, 6));
-    if (o.payment_status.toLowerCase().includes("pending") || o.payment_status.toLowerCase().includes("cod")) {
-      setCodAmount(String(o.total_amount || 0));
+    setReceiverAdd2(o.address2 || "");
+    setReceiverCity(o.city || "");
+    setReceiverState(o.state || "");
+    setReceiverPincode((o.pincode || "").replace(/\D/g, "").slice(0, 6));
+    if (o.cod_needs_confirmation && o.cod_amount == null) {
+      setCodAmount("");
+    } else if (o.cod_amount != null) {
+      setCodAmount(String(o.cod_amount));
+    } else if (
+      o.payment_status.toLowerCase().includes("pending") ||
+      o.payment_status.toLowerCase().includes("cod")
+    ) {
+      setCodAmount(String(o.total_amount || ""));
     } else {
       setCodAmount("0");
     }
-    pushToast(`Loaded ${o.order_number}`, {
-      description: "Verify shipping address, weight, and tariff before booking.",
-      variant: "info",
-    });
+    if (!silent) {
+      pushToast(`Loaded ${o.order_number}`, {
+        description: o.cod_needs_confirmation
+          ? "Verify shipping address, weight, and confirm COD amount."
+          : "All details auto-filled. Verify weight & tariff before booking.",
+        variant: "info",
+      });
+    }
   }
+
+  useEffect(() => {
+    if (initialOrderId) {
+      handleSelectOrder(initialOrderId, true);
+      setTab("book");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOrderId]);
 
   async function saveConfig() {
     setSavingConfig(true);

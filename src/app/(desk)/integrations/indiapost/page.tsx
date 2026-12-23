@@ -9,10 +9,17 @@ import { prepareShipmentDraft } from "@/lib/shipment-prep";
 
 export const dynamic = "force-dynamic";
 
-export default async function IndiaPostIntegrationPage() {
+export default async function IndiaPostIntegrationPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ orderId?: string; tab?: string }>;
+}) {
   const session = await getCurrentSession();
   if (!session) redirect("/login");
   if (session.user.role_id === "staff") redirect("/process");
+
+  const sp = await searchParams;
+  const requestedOrderId = sp.orderId || "";
 
   const config = getMaskedIndiaPostConfig();
   const shipments = listIndiaPostShipments();
@@ -26,6 +33,7 @@ export default async function IndiaPostIntegrationPage() {
     state: string;
     pincode: string;
     address: string;
+    address2: string;
     total_amount: number;
     payment_status: string;
     cod_amount: number | null;
@@ -33,10 +41,20 @@ export default async function IndiaPostIntegrationPage() {
   }> = [];
 
   try {
-    const orders = await listOrdersForSession(session, {
-      fulfillmentStatus: "unfulfilled",
-    });
-    unfulfilledOrders = orders.slice(0, 100).map((o) => {
+    const allOrders = await listOrdersForSession(session);
+    const unfulfilled = allOrders.filter(
+      (o) => (o.shopify_fulfillment_status || "").toLowerCase() !== "fulfilled"
+    );
+    const targetOrder = requestedOrderId
+      ? allOrders.find((o) => o.id === requestedOrderId)
+      : undefined;
+
+    const combined = [
+      ...(targetOrder ? [targetOrder] : []),
+      ...unfulfilled.filter((o) => o.id !== requestedOrderId),
+    ].slice(0, 120);
+
+    unfulfilledOrders = combined.map((o) => {
       const draft = prepareShipmentDraft(o);
       return {
         id: o.id,
@@ -46,7 +64,8 @@ export default async function IndiaPostIntegrationPage() {
         city: draft.city,
         state: draft.state,
         pincode: draft.pincode,
-        address: [draft.address_line_1, draft.address_line_2].filter(Boolean).join(", "),
+        address: draft.address_line_1,
+        address2: draft.address_line_2,
         total_amount: Number(o.total_amount || 0),
         payment_status: o.shopify_payment_status,
         cod_amount: draft.cod_amount,
@@ -63,6 +82,8 @@ export default async function IndiaPostIntegrationPage() {
       initialShipments={shipments}
       unfulfilledOrders={unfulfilledOrders}
       userRole={session.user.role_id}
+      initialOrderId={requestedOrderId}
+      initialTab={sp.tab === "config" ? "config" : undefined}
     />
   );
 }
