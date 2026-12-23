@@ -11,6 +11,14 @@ import {
   getIndiaPostConfig,
   saveIndiaPostShipment,
 } from "@/lib/integrations/indiapost-store";
+import {
+  appendOpsActivityLog,
+  checkAndReserveIdempotencyKey,
+  clearFailedShopifyFulfillRetry,
+  getActiveOrderLock,
+  recordFailedShopifyFulfillRetry,
+  transitionOpsOrderStatus,
+} from "@/lib/ops-store";
 
 export async function POST(request: Request) {
   const auth = await requireApiSession([
@@ -25,11 +33,33 @@ export async function POST(request: Request) {
         order_id?: string;
         order_number?: string;
         auto_fulfill_shopify?: boolean;
+        idempotency_key?: string;
+        platform?: "kc_workspace" | "shopify_admin";
       })
     | null;
 
   if (!body) {
     return jsonError("Invalid booking payload.", 400);
+  }
+  const platform = body.platform === "shopify_admin" ? "shopify_admin" : "kc_workspace";
+
+  // Concurrent processing lock check
+  if (body.order_id) {
+    const activeLock = getActiveOrderLock(body.order_id);
+    if (activeLock && activeLock.staff_id !== auth.session.user.id) {
+      return jsonError(`Currently being processed by ${activeLock.staff_name}.`, 423);
+    }
+  }
+
+  // Server-side idempotency to prevent duplicate India Post bookings
+  if (body.order_id && body.idempotency_key) {
+    const reserved = checkAndReserveIdempotencyKey(body.order_id, body.idempotency_key);
+    if (!reserved) {
+      return jsonError(
+        "Duplicate booking prevented: this booking request was already submitted.",
+        409
+      );
+    }
   }
   if (
     !body.receiver_name ||
@@ -85,6 +115,19 @@ export async function POST(request: Request) {
 
     let shopifyFulfilled = false;
     let shopifyFulfillError: string | null = null;
+    if (body.order_id) {
+      transitionOpsOrderStatus({
+        order_id: body.order_id,
+        order_number: body.order_number,
+        new_status: "indiapost_booked",
+        staff_id: auth.session.user.id,
+        staff_name: auth.session.user.full_name,
+        platform,
+        shipment_ref: barcode,
+        note: `India Post shipment booked (${barcode}).`,
+      });
+    }
+
     if (body.auto_fulfill_shopify && body.order_id) {
       try {
         await confirmAndFulfillShopifyOrder(auth.session, body.order_id, {
@@ -94,9 +137,41 @@ export async function POST(request: Request) {
           notify_customer: true,
         });
         shopifyFulfilled = true;
+        clearFailedShopifyFulfillRetry(body.order_id, barcode);
+        transitionOpsOrderStatus({
+          order_id: body.order_id,
+          order_number: body.order_number,
+          new_status: "dispatched",
+          staff_id: auth.session.user.id,
+          staff_name: auth.session.user.full_name,
+          platform,
+          shipment_ref: barcode,
+          note: "Shopify fulfillment updated with India Post tracking.",
+        });
       } catch (err) {
         shopifyFulfillError =
           err instanceof Error ? err.message : "Shopify fulfillment update failed";
+        recordFailedShopifyFulfillRetry({
+          order_id: body.order_id,
+          order_number: body.order_number || body.order_id,
+          barcode_no: barcode,
+          tracking_url: INDIAPOST_TRACKING_WEB_URL,
+          error_message: shopifyFulfillError,
+        });
+        appendOpsActivityLog({
+          staff_id: auth.session.user.id,
+          staff_name: auth.session.user.full_name,
+          is_system: false,
+          order_id: body.order_id,
+          order_number: body.order_number || null,
+          action: "Shopify fulfillment update failed after India Post booking",
+          previous_value: null,
+          updated_value: null,
+          platform,
+          shipment_ref: barcode,
+          status: "failure",
+          error_message: shopifyFulfillError,
+        });
       }
     }
 

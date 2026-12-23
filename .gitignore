@@ -20,6 +20,7 @@ test-results/
 .env.test.local
 .env.production.local
 data/indiapost-store.json
+data/kc-ops-store.json
 
 # Logs & OS
 *.log

@@ -1299,6 +1299,20 @@ export async function saveShopifyManualConfig(
 
   const mode = input.auth_mode || "client_credentials";
 
+  if (mode === "direct_token" && input.admin_token) {
+    const cleanToken = input.admin_token.trim();
+    if (cleanToken.startsWith("shpss_")) {
+      throw new Error(
+        "That key starts with 'shpss_' — that is a Client Secret, not an Admin API Access Token. Either switch to the 'Dev App (Auto 24h)' tab and enter both your Client ID + this Client Secret, OR paste an Admin API Access Token that starts with 'shpat_'."
+      );
+    }
+    if (cleanToken.startsWith("shppa_")) {
+      throw new Error(
+        "That key starts with 'shppa_' (Partner/Storefront token). Direct Token requires an Admin API Access Token starting with 'shpat_'."
+      );
+    }
+  }
+
   if (session.isDevFixture) {
     const { readDevState, writeDevState, newUuid } = await getDevLib();
     const state = readDevState();

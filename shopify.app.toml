@@ -1,0 +1,32 @@
+# K. Chinnadurai & Co. — Embedded Shopify App Manifest
+# Deploy with: shopify app deploy
+
+name = "kc-order-dispatch"
+handle = "kc-order-dispatch"
+application_url = "https://kc-order-desk.vercel.app"
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = true
+
+[access_scopes]
+scopes = "read_orders,write_orders,read_all_orders,read_customers,write_customers,read_products,read_locations,read_assigned_fulfillment_orders,write_assigned_fulfillment_orders,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_third_party_fulfillment_orders,write_third_party_fulfillment_orders,read_fulfillments,write_fulfillments"
+
+[auth]
+redirect_urls = [
+  "https://kc-order-desk.vercel.app/api/integrations/shopify/oauth/callback",
+  "http://localhost:3001/api/integrations/shopify/oauth/callback"
+]
+
+[webhooks]
+api_version = "2026-01"
+
+  [[webhooks.subscriptions]]
+  topics = [
+    "orders/create",
+    "orders/updated",
+    "orders/cancelled",
+    "orders/fulfilled",
+    "refunds/create"
+  ]
+  uri = "/api/integrations/shopify/webhook"

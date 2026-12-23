@@ -10,7 +10,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "system",
+  theme: "light",
   resolvedTheme: "light",
   setTheme: () => {},
 });
@@ -20,22 +20,30 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
-    document.documentElement.classList.remove("dark");
-    setResolvedTheme("light");
     try {
-      localStorage.setItem("kc_theme", "light");
+      const stored = (localStorage.getItem("kc_theme") as ThemePreference | null) || "light";
+      const isDark =
+        stored === "dark" ||
+        (stored === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      setThemeState(stored);
+      setResolvedTheme(isDark ? "dark" : "light");
+      document.documentElement.classList.toggle("dark", isDark);
     } catch {
-      // ignore
+      document.documentElement.classList.remove("dark");
     }
   }, []);
 
-  const setTheme = (_next: ThemePreference) => {
-    void _next;
-    setThemeState("light");
-    setResolvedTheme("light");
-    document.documentElement.classList.remove("dark");
+  const setTheme = (next: ThemePreference) => {
+    setThemeState(next);
+    const isDark =
+      next === "dark" ||
+      (next === "system" &&
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches);
+    setResolvedTheme(isDark ? "dark" : "light");
+    document.documentElement.classList.toggle("dark", isDark);
     try {
-      localStorage.setItem("kc_theme", "light");
+      localStorage.setItem("kc_theme", next);
     } catch {
       // ignore
     }

@@ -1,0 +1,14 @@
+api_version = "2026-01"
+
+[[extensions]]
+name = "KC Dispatch"
+handle = "kc-dispatch-action"
+type = "ui_extension"
+
+[[extensions.targeting]]
+module = "./src/ActionExtension.jsx"
+target = "admin.order-details.action.render"
+
+[[extensions.targeting]]
+module = "./src/BlockExtension.jsx"
+target = "admin.order-details.block.render"
