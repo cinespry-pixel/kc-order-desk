@@ -22,6 +22,7 @@ test-results/
 data/indiapost-store.json
 data/kc-ops-store.json
 data/whatsapp-coexistence.json
+data/kc-crm-store.json
 
 # Logs & OS
 *.log

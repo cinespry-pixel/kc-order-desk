@@ -112,6 +112,7 @@ export function AppShell({
 
   const STAFF_ONLY_HREFS = new Set([
     "/",
+    "/crm/inbox",
     "/process",
     "/orders/attention",
     "/shipments/dispatch-station",
