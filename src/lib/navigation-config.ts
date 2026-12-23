@@ -319,6 +319,15 @@ export const SECONDARY_NAV_ITEMS: SecondaryNavItem[] = [
     iconTileClass: "text-[#F80088]",
   },
   {
+    label: "WhatsApp & AI (Chatty)",
+    href: "/integrations/chatty",
+    group: "Administration",
+    workspace: "order_desk",
+    roles: ALL_MGMT,
+    iconName: "Send",
+    iconTileClass: "text-emerald-600",
+  },
+  {
     label: "Settings",
     href: "/settings",
     group: "Administration",

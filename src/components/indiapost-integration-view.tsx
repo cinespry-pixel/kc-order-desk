@@ -887,6 +887,14 @@ export function IndiaPostIntegrationView({
                 {JSON.stringify(trackingResult, null, 2)}
               </pre>
             )}
+            <a
+              href="https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#F80088] hover:underline"
+            >
+              Open official India Post Track Consignment portal <ExternalLink className="h-3.5 w-3.5" />
+            </a>
           </SurfaceCard>
 
           <SurfaceCard className="p-5 space-y-4">
@@ -909,11 +917,11 @@ export function IndiaPostIntegrationView({
             {pinResults.length > 0 && (
               <div className="max-h-96 overflow-auto space-y-2">
                 {pinResults.map((row, idx) => (
-                  <div key={idx} className="rounded-lg border border-slate-200 p-3 text-xs">
-                    <div className="font-semibold text-slate-800">
+                  <div key={idx} className="rounded-lg border border-rule bg-panel/60 p-3 text-xs">
+                    <div className="font-semibold text-ink">
                       {String(row.office_name || row.officename || "Post Office")}
                     </div>
-                    <div className="text-slate-600 mt-0.5">
+                    <div className="text-muted mt-0.5">
                       ID: {String(row.office_id || "—")} · Type:{" "}
                       {String(row.office_type || "—")} · {String(row.district || row.city || "")}{" "}
                       {String(row.state || "")}
